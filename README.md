@@ -48,8 +48,28 @@ Think of it like a baby monitor for a computer in another room:
 - `vm-stream.initd` — OpenRC service (installed to `/etc/init.d/vm-stream`)
 - `tests/` — `python3 -m unittest discover -s tests`
 
-## PC-side pieces (not in this repo)
+## PC-side pieces (mirrored in `pc/`)
 
-- `C:\AI\vm-stream\vmctl.ps1` / `vmctl-ssh.ps1` (+ `vmctl.log`)
+- `C:\AI\vm-stream\vmctl.ps1` / `vmctl-ssh.ps1` / `vmrun-start.ps1`
+  (+ `vmctl.log`)
 - Firewall rule **"VM Stream VNC from NUC only"** (TCP 5901,5902 ← NUC IP)
 - `.vmx` backups in `C:\AI\vm-stream-backups\`
+
+## Windows VM encryption password
+
+The Windows 11 VM is encrypted (vTPM partial encryption), so `vmrun`
+refuses to open it without its password — and over SSH it hangs on a
+prompt nobody can see. `vmctl.ps1` therefore fails fast until the
+password is stored DPAPI-encrypted for the owner account. One time, in
+PowerShell on FREEHPGAMER as owner:
+
+```powershell
+Read-Host -AsSecureString 'VM encryption password' |
+  ConvertFrom-SecureString |
+  Out-File C:\AI\vm-stream\vm-encryption-password.dpapi
+```
+
+Then run `pc/setup-windows-vnc.ps1` once (resume → clean shutdown →
+enable VNC 5901 → start headless). After that, Start/Suspend/Shut down
+from the webpage just work; the password never appears in a command
+line, this repo, or the browser.

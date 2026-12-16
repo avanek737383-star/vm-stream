@@ -98,6 +98,7 @@ def get_status():
                 "label": meta["label"],
                 "running": bool(entry.get("running")),
                 "vncListening": bool(entry.get("vncListening")),
+                "needsPassword": bool(entry.get("needsPassword")),
             }
     except Exception as exc:  # SSH down: fall back to VNC reachability, say so
         data["error"] = "PC control channel: %s" % exc

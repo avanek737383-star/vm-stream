@@ -67,13 +67,18 @@ function render() {
   } else if (s.running) {
     pill.className = "pill busy";
     pill.textContent = "Running · display starting";
+  } else if (s.needsPassword) {
+    pill.className = "pill stopped";
+    pill.textContent = "Stopped · 🔒 password needed";
   } else {
     pill.className = "pill stopped";
     pill.textContent = "Stopped";
   }
   detail.textContent = status && status.error
     ? status.error
-    : (s ? s.name + " on FREEHPGAMER" : "");
+    : (s && s.needsPassword && !s.running
+        ? "Encrypted VM — its password must be stored on FREEHPGAMER before it can start from here"
+        : (s ? s.name + " on FREEHPGAMER" : ""));
   const running = !!(s && s.running);
   $("btn-start").disabled = !!busyAction || running;
   $("btn-suspend").disabled = !!busyAction || !running;

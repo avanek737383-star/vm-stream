@@ -27,6 +27,31 @@ function Test-VncPort($port) {
   $out = netstat -ano -p TCP 2>$null
   return [bool]($out | Where-Object { $_ -match ":$port\s+.*LISTENING" })
 }
+# The Windows 11 VM is encrypted (vTPM partial encryption): vmrun needs
+# -vp <password> or it hangs/prompts. The password, once Andrew provides
+# it, lives DPAPI-encrypted for the owner account at
+# C:\AI\vm-stream\vm-encryption-password.dpapi (never plaintext, never git).
+$script:VmPassword = $null
+function Get-VmPassword {
+  if ($script:VmPassword) { return $script:VmPassword }
+  $file = 'C:\AI\vm-stream\vm-encryption-password.dpapi'
+  if (-not (Test-Path $file)) { return $null }
+  try {
+    $secure = Get-Content -LiteralPath $file -Raw | ConvertTo-SecureString
+    $script:VmPassword = [System.Net.NetworkCredential]::new('', $secure).Password
+    return $script:VmPassword
+  } catch {
+    return $null
+  }
+}
+function Get-VmrunArgs($vmKey) {
+  # Extra vmrun options for a VM (encryption password for windows)
+  if ($vmKey -eq 'windows') {
+    $pw = Get-VmPassword
+    if ($pw) { return @('-vp', $pw) }
+  }
+  return @()
+}
 
 if ($Action -eq 'status') {
   $running = Get-Running
@@ -37,6 +62,7 @@ if ($Action -eq 'status') {
       running = [bool]($running -contains $vms[$key].vmx)
       vncPort = $vms[$key].port
       vncListening = Test-VncPort $vms[$key].port
+      needsPassword = [bool]($key -eq 'windows' -and -not (Get-VmPassword))
     }
   }
   $result | ConvertTo-Json -Compress | Write-Output
@@ -44,7 +70,15 @@ if ($Action -eq 'status') {
 }
 
 if (-not $Vm) { Write-Error "Vm required for $Action"; exit 2 }
+if ($Vm -eq 'windows' -and -not (Get-VmPassword)) {
+  # Fail fast with a clear message instead of vmrun hanging on a
+  # password prompt nobody can see (session 0).
+  Log "windows VM is encrypted and no password is stored on the PC yet - cannot $Action"
+  Write-Error "Windows VM is encrypted: store its password on FREEHPGAMER first (see vm-stream README)"
+  exit 3
+}
 $target = $vms[$Vm]
+$extra = Get-VmrunArgs $Vm
 $running = Get-Running
 $isRunning = $running -contains $target.vmx
 
@@ -52,7 +86,7 @@ switch ($Action) {
   'start' {
     if ($isRunning) { Log "$Vm already running"; break }
     Log "starting $Vm ($($target.vmx)) nogui via WMI"
-    $cmd = "`"$vmrun`" -T ws start `"$($target.vmx)`" nogui"
+    $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\vm-stream\vmrun-start.ps1 -Vm $Vm"
     $proc = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd }
     Log "WMI create return=$($proc.ReturnValue) pid=$($proc.ProcessId)"
     if ($proc.ReturnValue -ne 0) { Write-Error "WMI create failed: $($proc.ReturnValue)"; exit 1 }
@@ -72,19 +106,19 @@ switch ($Action) {
   'stop' {
     if (-not $isRunning) { Log "$Vm not running"; break }
     Log "soft-stopping $Vm"
-    & $vmrun -T ws stop $target.vmx soft
+    & $vmrun -T ws @extra stop $target.vmx soft
     Log "vmrun stop soft exit=$LASTEXITCODE"
   }
   'suspend' {
     if (-not $isRunning) { Log "$Vm not running"; break }
     Log "suspending $Vm"
-    & $vmrun -T ws suspend $target.vmx soft
+    & $vmrun -T ws @extra suspend $target.vmx soft
     Log "vmrun suspend exit=$LASTEXITCODE"
   }
   'hardstop' {
     if (-not $isRunning) { Log "$Vm not running"; break }
     Log "HARD-stopping $Vm"
-    & $vmrun -T ws stop $target.vmx hard
+    & $vmrun -T ws @extra stop $target.vmx hard
     Log "vmrun stop hard exit=$LASTEXITCODE"
   }
 }
