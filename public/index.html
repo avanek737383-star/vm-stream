@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VM Stream</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🖥️</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="title">🖥️ VM Stream</div>
+  <div class="subtitle" id="subtitle">Windows &amp; macOS on FREEHPGAMER · streamed over Tailscale</div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button id="tab-windows" class="tab" role="tab">🪟 Windows VM</button>
+  <button id="tab-macos" class="tab" role="tab">🍎 macOS VM</button>
+</nav>
+
+<section class="panel">
+  <div class="status-row">
+    <span id="status-pill" class="pill unknown">Checking…</span>
+    <span id="status-detail" class="status-detail"></span>
+  </div>
+  <div class="power-row">
+    <button id="btn-start" class="btn">▶ Start</button>
+    <button id="btn-suspend" class="btn">⏸ Suspend</button>
+    <button id="btn-stop" class="btn danger">⏻ Shut down</button>
+  </div>
+  <button id="btn-connect" class="btn primary big">Connect</button>
+  <p class="hint" id="hint">Tip: rotate to landscape and go fullscreen once connected — the VM desktop is wide, the phone is not.</p>
+</section>
+
+<section id="screen-wrap" class="screen-wrap hidden">
+  <div id="screen"></div>
+  <div id="screen-overlay" class="screen-overlay hidden"><span id="overlay-text">Connecting…</span></div>
+</section>
+
+<section id="toolbar" class="toolbar hidden">
+  <button id="btn-keyboard" class="btn small">⌨️ Keyboard</button>
+  <button id="btn-fullscreen" class="btn small">⛶ Fullscreen</button>
+  <button id="btn-esc" class="btn small">Esc</button>
+  <button id="btn-tab" class="btn small">Tab</button>
+  <button id="btn-super" class="btn small">⊞ / ⌘</button>
+  <button id="btn-cad" class="btn small">Ctrl+Alt+Del</button>
+  <button id="btn-disconnect" class="btn small danger">Disconnect</button>
+</section>
+
+<textarea id="kbd-capture" autocomplete="off" autocorrect="off" autocapitalize="off"
+  spellcheck="false" aria-hidden="true" tabindex="-1"></textarea>
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

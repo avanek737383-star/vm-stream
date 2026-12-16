@@ -1,0 +1,55 @@
+# VM Stream
+
+Andrew's Windows 11 and macOS 26 VMware VMs — the ones living on the
+Windows PC (FREEHPGAMER) — streamed to his iPhone through a Tailscale
+webpage. The PC does the computing; the phone is just a window with touch.
+
+## How it works
+
+Think of it like a baby monitor for a computer in another room:
+
+1. Each VM speaks **VNC at the hypervisor level** (VMware
+   `RemoteDisplay.vnc.*` in the `.vmx`), bound to the PC's Tailscale IP
+   (`100.64.20.50:5901` Windows, `:5902` macOS) and firewalled so **only
+   the NUC** (`100.87.81.52`) can reach those ports. No LAN exposure.
+2. This service runs on the **NUC**, binds `127.0.0.1:8494`, and is exposed
+   tailnet-only via Tailscale Serve:
+   `https://nucwol3-ssd.taile72a68.ts.net:8494/`
+   (`?vm=windows` / `?vm=macos` picks the tab; the Service Launcher has an
+   entry for each).
+3. The browser runs **noVNC** (vendored under `public/novnc/`, MPL-2.0);
+   `server.py` bridges its WebSocket to the VM's VNC socket with a small
+   stdlib WebSocket proxy. Touch is the mouse; there's a software-keyboard
+   capture, fullscreen, Esc/Tab/⊞⌘ and Ctrl+Alt+Del buttons.
+4. Power control (start / suspend / shut down) goes over SSH with a
+   dedicated key (`~/.ssh/vm_stream_ed25519` on the NUC) whose
+   `authorized_keys` entry on the PC has a **forced command**:
+   `C:\AI\vm-stream\vmctl-ssh.ps1` only accepts
+   `status|start|stop|suspend|hardstop [windows|macos]` and calls
+   `C:\AI\vm-stream\vmctl.ps1`, which drives `vmrun` (starts are
+   WMI-detached so they survive SSH disconnects).
+
+## Honest limits
+
+- VNC is changed-rectangles, not a video codec: great for desktop/admin,
+  laggy for video/games. No audio over VNC, no clipboard sync.
+- The macOS guest has no virtual GPU/Metal driver, so its desktop is
+  CPU-rendered and animations stutter no matter what carries the pixels.
+- Guest resolution is fixed-framebuffer; the page scales it to the phone.
+  Landscape + fullscreen is the good view.
+- The VNC password (8 chars, RFB DES) lives in the `.vmx` files on the PC
+  and in `~/.config/vm-stream/vnc-password` on the NUC (0600). It is only
+  ever served over the tailnet. Treat the `.vmx` files as secrets.
+
+## Files
+
+- `server.py` — stdlib-only HTTP + WebSocket↔VNC bridge + control API
+- `public/` — page, styles, app, vendored noVNC core
+- `vm-stream.initd` — OpenRC service (installed to `/etc/init.d/vm-stream`)
+- `tests/` — `python3 -m unittest discover -s tests`
+
+## PC-side pieces (not in this repo)
+
+- `C:\AI\vm-stream\vmctl.ps1` / `vmctl-ssh.ps1` (+ `vmctl.log`)
+- Firewall rule **"VM Stream VNC from NUC only"** (TCP 5901,5902 ← NUC IP)
+- `.vmx` backups in `C:\AI\vm-stream-backups\`
