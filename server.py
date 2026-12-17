@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VM Stream - Andrew's Windows 11 and macOS 26 VMware VMs on FREEHPGAMER,
+"""VM Stream - Andrew's Windows 11 VMware VM on FREEHPGAMER,
 streamed to his iPhone through a Tailscale webpage.
 
 How it works (the one-lane-highway version): each VM already speaks VNC at
@@ -40,7 +40,6 @@ with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as fh:
 
 VMS = {
     "windows": {"name": "Windows 11 x64", "label": "Windows VM", "vnc_port": 5901},
-    "macos": {"name": "macOS 26", "label": "macOS VM", "vnc_port": 5902},
 }
 ACTIONS = {"start", "stop", "suspend", "hardstop"}
 ACTION_TIMEOUTS = {"start": 210, "stop": 150, "suspend": 150, "hardstop": 60}

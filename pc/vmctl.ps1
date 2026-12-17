@@ -1,15 +1,14 @@
-# vmctl.ps1 - control Andrew's VMware VMs for the VM Stream service.
+# vmctl.ps1 - control Andrew's Windows VMware VM for the VM Stream service.
 # Called by the NUC vm-stream service over SSH (smbuser) and by Muse (owner).
-# Actions: status | start | stop | suspend | hardstop   Vm: windows | macos
+# Actions: status | start | stop | suspend | hardstop   Vm: windows
 param(
   [Parameter(Mandatory=$true)][ValidateSet('status','start','stop','suspend','hardstop')][string]$Action,
-  [ValidateSet('windows','macos')][string]$Vm
+  [ValidateSet('windows')][string]$Vm
 )
 $ErrorActionPreference = 'Stop'
 $vmrun = 'C:\Program Files\VMware\VMware Workstation\vmrun.exe'
 $vms = @{
   windows = @{ vmx = 'Y:\VMware Virtual Machines\WIn11\Windows 11 x64.vmx'; port = 5901; name = 'Windows 11 x64' }
-  macos   = @{ vmx = 'Y:\VMware Virtual Machines\macOS 26\macOS 26.vmx';    port = 5902; name = 'macOS 26' }
 }
 $logDir = 'C:\AI\vm-stream'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -56,7 +55,7 @@ function Get-VmrunArgs($vmKey) {
 if ($Action -eq 'status') {
   $running = Get-Running
   $result = [ordered]@{}
-  foreach ($key in @('windows','macos')) {
+  foreach ($key in @('windows')) {
     $result[$key] = [ordered]@{
       name = $vms[$key].name
       running = [bool]($running -contains $vms[$key].vmx)

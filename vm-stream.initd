@@ -1,6 +1,6 @@
 #!/sbin/openrc-run
 name="VM Stream"
-description="Windows 11 + macOS 26 VMware VMs on FREEHPGAMER, streamed over Tailscale HTTPS"
+description="Windows 11 VMware VM on FREEHPGAMER, streamed over Tailscale HTTPS"
 command="/usr/bin/python3"
 command_args="-u /home/avanek/vm-stream/server.py"
 command_user="avanek:avanek"

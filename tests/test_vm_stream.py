@@ -80,7 +80,7 @@ class WebSocketCodecTest(unittest.TestCase):
 class ConfigTest(unittest.TestCase):
     def test_vms_and_ports(self):
         self.assertEqual(server.VMS["windows"]["vnc_port"], 5901)
-        self.assertEqual(server.VMS["macos"]["vnc_port"], 5902)
+        self.assertNotIn("macos", server.VMS)  # VM deleted Dec 16, 2026
 
     def test_actions_whitelist(self):
         self.assertEqual(server.ACTIONS,

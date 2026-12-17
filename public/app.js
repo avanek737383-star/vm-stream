@@ -3,7 +3,6 @@ import RFB from "./novnc/core/rfb.js";
 const $ = (id) => document.getElementById(id);
 const VMS = {
   windows: { label: "Windows VM", name: "Windows 11 x64" },
-  macos: { label: "macOS VM", name: "macOS 26" },
 };
 // X11 keysyms
 const KEY = {
@@ -215,7 +214,6 @@ kbd.addEventListener("keydown", (e) => {
 });
 
 $("tab-windows").addEventListener("click", () => selectVm("windows"));
-$("tab-macos").addEventListener("click", () => selectVm("macos"));
 $("btn-start").addEventListener("click", () => control("start"));
 $("btn-suspend").addEventListener("click", () => control("suspend"));
 $("btn-stop").addEventListener("click", () => control("stop"));
