@@ -90,5 +90,31 @@ class ConfigTest(unittest.TestCase):
         self.assertRegex(server.VERSION, r"^\d+\.\d+\.\d+$")
 
 
+class LayoutTest(unittest.TestCase):
+    """v1.0.3 Aero layout: no name header, window-filling panel."""
+
+    def _read(self, *parts):
+        path = os.path.join(os.path.dirname(__file__), "..", *parts)
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_no_name_header_and_controls_kept(self):
+        html = self._read("public", "index.html")
+        self.assertNotIn('<div class="title">', html)
+        self.assertNotIn("VM Stream</div>", html)
+        for keep in ('id="tab-windows"', 'id="btn-start"', 'id="btn-suspend"',
+                     'id="btn-stop"', 'id="btn-connect"', 'id="screen"',
+                     'id="toolbar"', 'id="hint"', 'screen-placeholder'):
+            self.assertIn(keep, html)
+
+    def test_panel_fills_and_tip_phone_only(self):
+        css = self._read("public", "style.css")
+        self.assertNotIn("max-width: 1100px", css)
+        self.assertIn("height: 100dvh", css)
+        self.assertIn("flex: 1 1 auto; min-height: 0", css)
+        self.assertIn("@media (min-width: 701px)", css)
+        self.assertIn("prefers-color-scheme: dark", css)
+
+
 if __name__ == "__main__":
     unittest.main()

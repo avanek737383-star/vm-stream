@@ -3,16 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>VM Stream</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🖥️</text></svg>">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <div class="title">🖥️ VM Stream</div>
-  <div class="subtitle" id="subtitle">Windows 11 on FREEHPGAMER · streamed over Tailscale</div>
-</header>
-
 <nav class="tabs" role="tablist">
   <button id="tab-windows" class="tab" role="tab">🪟 Windows VM</button>
 </nav>
@@ -26,6 +22,10 @@
     <button id="btn-start" class="btn">▶ Start</button>
     <button id="btn-suspend" class="btn">⏸ Suspend</button>
     <button id="btn-stop" class="btn danger">⏻ Shut down</button>
+  </div>
+  <div class="screen-placeholder" aria-hidden="true">
+    <span>🪟</span>
+    <p>Windows 11 desktop will appear here once connected.</p>
   </div>
   <button id="btn-connect" class="btn primary big">Connect</button>
   <p class="hint" id="hint">Tip: rotate to landscape and go fullscreen once connected — the VM desktop is wide, the phone is not.</p>
