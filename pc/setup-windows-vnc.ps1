@@ -11,7 +11,7 @@
 param([string]$VncPasswordFile = 'C:\AI\vm-stream\vnc-password.txt')
 $ErrorActionPreference = 'Stop'
 $vmrun = 'C:\Program Files\VMware\VMware Workstation\vmrun.exe'
-$vmx = 'Y:\VMware Virtual Machines\WIn11\Windows 11 x64.vmx'
+$vmx = 'Y:\VMware Virtual Machines\Win11-Fresh\Windows 11 x64.vmx'
 function Log($m) { Write-Output "$(Get-Date -Format 'HH:mm:ss') $m" }
 function Running { (& $vmrun list) -contains $vmx }
 

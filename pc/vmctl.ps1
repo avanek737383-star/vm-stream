@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $vmrun = 'C:\Program Files\VMware\VMware Workstation\vmrun.exe'
 $vms = @{
-  windows = @{ vmx = 'Y:\VMware Virtual Machines\WIn11\Windows 11 x64.vmx'; port = 5901; name = 'Windows 11 x64' }
+  windows = @{ vmx = 'Y:\VMware Virtual Machines\Win11-Fresh\Windows 11 x64.vmx'; port = 5901; name = 'Windows 11 x64' }
 }
 $logDir = 'C:\AI\vm-stream'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -61,7 +61,9 @@ if ($Action -eq 'status') {
       running = [bool]($running -contains $vms[$key].vmx)
       vncPort = $vms[$key].port
       vncListening = Test-VncPort $vms[$key].port
-      needsPassword = [bool]($key -eq 'windows' -and -not (Get-VmPassword))
+      vmxExists = [bool](Test-Path $vms[$key].vmx)
+      ssdPresent = [bool](Test-Path 'Y:\')
+      needsPassword = [bool]($key -eq 'windows' -and (Test-Path $vms[$key].vmx) -and ((Get-Content $vms[$key].vmx -Raw) -match 'encryption\.present\s*=\s*"TRUE"') -and -not (Get-VmPassword))
     }
   }
   $result | ConvertTo-Json -Compress | Write-Output
@@ -69,7 +71,12 @@ if ($Action -eq 'status') {
 }
 
 if (-not $Vm) { Write-Error "Vm required for $Action"; exit 2 }
-if ($Vm -eq 'windows' -and -not (Get-VmPassword)) {
+if (-not (Test-Path $vms[$Vm].vmx)) {
+  Log "$Vm VMX missing (external SSD Y: unplugged?) - cannot $Action"
+  Write-Error "Windows VM not found on Y: - is the external SSD plugged in?"
+  exit 4
+}
+if ($Vm -eq 'windows' -and ((Get-Content $vms[$Vm].vmx -Raw) -match 'encryption\.present\s*=\s*"TRUE"') -and -not (Get-VmPassword)) {
   # Fail fast with a clear message instead of vmrun hanging on a
   # password prompt nobody can see (session 0).
   Log "windows VM is encrypted and no password is stored on the PC yet - cannot $Action"

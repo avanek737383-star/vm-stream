@@ -66,6 +66,9 @@ function render() {
   } else if (s.running) {
     pill.className = "pill busy";
     pill.textContent = "Running · display starting";
+  } else if (s.ssdPresent === false || s.vmxExists === false) {
+    pill.className = "pill stopped";
+    pill.textContent = "Stopped · external SSD not found";
   } else if (s.needsPassword) {
     pill.className = "pill stopped";
     pill.textContent = "Stopped · 🔒 password needed";
@@ -75,11 +78,13 @@ function render() {
   }
   detail.textContent = status && status.error
     ? status.error
-    : (s && s.needsPassword && !s.running
+    : (s && (s.ssdPresent === false || s.vmxExists === false) && !s.running
+        ? "Windows VM lives on the external SSD (Y:) — plug it into FREEHPGAMER, then Start"
+        : (s && s.needsPassword && !s.running
         ? "Encrypted VM — its password must be stored on FREEHPGAMER before it can start from here"
-        : (s ? s.name + " on FREEHPGAMER" : ""));
+        : (s ? s.name + " on FREEHPGAMER" : "")));
   const running = !!(s && s.running);
-  $("btn-start").disabled = !!busyAction || running;
+  $("btn-start").disabled = !!busyAction || running || (s && (s.ssdPresent === false || s.vmxExists === false));
   $("btn-suspend").disabled = !!busyAction || !running;
   $("btn-stop").disabled = !!busyAction || !running;
   $("btn-connect").disabled = !!busyAction || connected || !(s && s.vncListening);

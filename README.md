@@ -9,6 +9,15 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.0.4 (Dec 29 2026): fresh Windows 11 VM on external SSD
+  (Y:\VMware Virtual Machines\Win11-Fresh, 256 GB growable disk) after
+  the old encrypted VM password was lost; old VM deleted (50.3 GB
+  reclaimed). New VM starts unencrypted (TPM bypass in unattended
+  install) so Aero Start works without a password wall; VNC 5901
+  pre-enabled in .vmx for install-through-Aero. vmctl status now
+  reports vmxExists/ssdPresent truthfully when the SSD is unplugged,
+  and needsPassword only when the VM is actually encrypted.
+
 - v1.0.3 (Dec 27 2026): Aero app-ification layout only — in-app
   "VM Stream" name header removed (Aero title bar names the app),
   panel fills the whole window at desktop/maximized/phone sizes,
