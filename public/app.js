@@ -395,3 +395,22 @@ pollStatus().then(() => {
   }
 });
 setInterval(pollStatus, 8000);
+
+// Unfocused-window keepalive (Andrew Dec 30, 2026): while another app
+// is in front, Safari throttles this page and the VM picture can look
+// frozen even though the VM is fine. Nudge the VNC server for fresh
+// pixels every 2s while blurred/hidden, and pull one full refresh the
+// moment focus returns so there is no stale-frame catch-up lag.
+setInterval(() => {
+  if (rfb && sessionState === "connected" &&
+      (document.hidden || !document.hasFocus())) {
+    rfb.requestFramebufferUpdate(true);
+  }
+}, 2000);
+function refreshOnReturn() {
+  if (rfb && sessionState === "connected" && !document.hidden) {
+    rfb.requestFramebufferUpdate(false);
+  }
+}
+window.addEventListener("focus", refreshOnReturn);
+document.addEventListener("visibilitychange", refreshOnReturn);

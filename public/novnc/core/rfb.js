@@ -489,6 +489,17 @@ export default class RFB extends EventTargetMixin {
         }
     }
 
+    // Andrew Dec 30, 2026: Safari throttles an unfocused window, so the
+    // install spinner looked frozen while chat was in front. Let the app
+    // ask the server for fresh pixels on a timer, and force a full
+    // refresh when focus returns so the picture catches up instantly.
+    requestFramebufferUpdate(incremental = true) {
+        if (this._rfbConnectionState !== "connected") { return false; }
+        RFB.messages.fbUpdateRequest(this._sock, incremental, 0, 0,
+                                     this._fbWidth, this._fbHeight);
+        return true;
+    }
+
     focus(options) {
         this._canvas.focus(options);
     }

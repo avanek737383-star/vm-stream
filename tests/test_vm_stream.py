@@ -165,11 +165,11 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.6")
+        self.assertEqual(server.VERSION, "1.0.7")
 
 
 class ProgressTest(unittest.TestCase):
-    """v1.0.6: no silent black screen / silent 180s start wait."""
+    """v1.0.7: no silent black screen / silent 180s start wait."""
 
     def _read(self, *parts):
         path = os.path.join(os.path.dirname(__file__), "..", *parts)
@@ -189,6 +189,14 @@ class ProgressTest(unittest.TestCase):
         js = self._read("public", "app.js")
         self.assertIn("Connect timed out after 20s", js)
         self.assertIn('action === "start" && !lastError', js)
+
+    def test_unfocused_keepalive(self):
+        # v1.0.7 (Andrew Dec 30): unfocused Safari window looked frozen
+        js = self._read("public", "app.js")
+        self.assertIn("requestFramebufferUpdate(true)", js)
+        self.assertIn("refreshOnReturn", js)
+        rfb = self._read("public", "novnc", "core", "rfb.js")
+        self.assertIn("requestFramebufferUpdate(incremental = true)", rfb)
 
     def test_vmctl_fail_fast(self):
         ps = self._read("pc", "vmctl.ps1")
