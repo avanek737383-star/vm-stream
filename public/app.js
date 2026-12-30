@@ -245,6 +245,25 @@ function unlockOrientation() {
 
 async function connect() {
   if (rfb || live) return;
+  // Switching tenants stops the other one now (Andrew Dec 30):
+  // claim stops Android before Windows takes the PC.
+  overlay("Switching to Windows — stopping Android if it is up…");
+  try {
+    const claim = await (await fetch("api/claim",
+                                     {method: "POST"})).json();
+    if (!claim.ok) {
+      lastError = claim.detail +
+        " — not connecting on top of it. Tap Connect to retry.";
+      toast("⚠ " + lastError, 9000);
+      render();
+      return;
+    }
+  } catch (e) {
+    lastError = "Could not check Android — not stacking Windows on it.";
+    toast("⚠ " + lastError, 9000);
+    render();
+    return;
+  }
   live = true;
   sessionState = "connecting";
   tryLockLandscape();

@@ -24,6 +24,7 @@ import subprocess
 import threading
 import time
 import urllib.parse
+import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = os.path.join(ROOT, "public")
@@ -42,6 +43,42 @@ VMS = {
     "windows": {"name": "Windows 11 x64", "label": "Windows VM", "vnc_port": 5901},
 }
 ACTIONS = {"start", "stop", "suspend", "hardstop"}
+AGENT_URL = os.environ.get(
+    "VM_STREAM_AGENT_URL", "https://freehpgamer.taile72a68.ts.net:8491")
+
+
+def _agent_json(path, payload=None, timeout=10):
+    req = urllib.request.Request(
+        AGENT_URL + path,
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"Content-Type": "application/json"},
+        method="POST" if payload is not None else "GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read() or b"{}")
+
+
+def claim_pc():
+    """Mutual exclusion (Andrew Dec 30, 2026): switching to Windows
+    stops Android immediately, whatever stage it is at; the
+    5-minute idle rule only governs whichever tenant is left
+    living. Fails closed so emulator + VM never stack and wedge
+    FREEHPGAMER. Returns (ok, detail)."""
+    try:
+        status = _agent_json("/status", timeout=10)
+    except Exception as exc:
+        return False, f"could not check Android ({exc})"
+    health = status.get("android_health") or {}
+    if not status.get("running") and health.get("state") != "running":
+        return True, "Android already stopped"
+    try:
+        result = _agent_json("/stop", {}, timeout=90)
+    except Exception as exc:
+        return False, f"could not stop Android ({exc})"
+    if result.get("ok"):
+        return True, "Android stopped"
+    return False, "Android would not stop: " + ", ".join(
+        result.get("still_running") or ["unknown"])
+
 ACTION_TIMEOUTS = {"start": 210, "stop": 150, "suspend": 150, "hardstop": 60}
 
 # Status is stale-while-revalidate + single-flight. Andrew Dec 30 2026:
@@ -389,6 +426,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/claim":
+            ok, detail = claim_pc()
+            self.send_json({"ok": ok, "detail": detail},
+                           status=200 if ok else 409)
+            return
         if parsed.path != "/api/control":
             self.send_json({"ok": False, "error": "not found"}, status=404)
             return
@@ -403,6 +445,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if vm not in VMS or action not in ACTIONS:
             self.send_json({"ok": False, "error": "unknown vm/action"}, status=400)
             return
+        if action == "start":
+            ok, detail = claim_pc()
+            if not ok:
+                self.send_json({
+                    "ok": False, "vm": vm, "action": action,
+                    "error": detail + " — Windows was not started on "
+                             "top of it."}, status=409)
+                return
         try:
             # One retry when SSH itself never got in (banner/kex reset
             # under load): start/stop/suspend are idempotent, and a

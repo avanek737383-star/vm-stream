@@ -9,6 +9,12 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.0.10 (Dec 30 2026): Android/Windows mutual exclusion. Starting
+  or connecting to Windows stops Android first (cloud agent /stop);
+  switching to Android suspends Windows (Modern Android v1.0.5 claim).
+  The 5-minute idle rule only applies to the last tenant living.
+  Claim failure fails closed — never stack both and wedge the PC.
+
 - v1.0.9 (Dec 30 2026): status stopped flapping Running/Stopped with
   raw SSH banner/kex errors. Root cause was a pile-up loop: browser
   polls aborted at 12s while server SSH status ran up to 25s, each new

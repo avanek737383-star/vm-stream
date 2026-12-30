@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.9")
+        self.assertEqual(server.VERSION, "1.0.10")
 
 
 class ProgressTest(unittest.TestCase):
@@ -231,6 +231,35 @@ class StatusFlapTest(unittest.TestCase):
         self.assertIn("waiting for the first picture", js)
         css = self._read("public", "style.css")
         self.assertIn("outline: 1px solid rgba(255,255,255,.45)", css)
+
+class MutualExclusionTest(unittest.TestCase):
+    """v1.0.10: switching to Windows stops Android (Andrew Dec 30)."""
+
+    def test_claim_stops_android(self):
+        calls = []
+        def fake(path, payload=None, timeout=10):
+            calls.append(path)
+            if path == "/status":
+                return {"running": "android/android16",
+                        "android_health": {"state": "running"}}
+            return {"ok": True}
+        orig = server._agent_json
+        server._agent_json = fake
+        try:
+            ok, detail = server.claim_pc()
+        finally:
+            server._agent_json = orig
+        self.assertTrue(ok)
+        self.assertEqual(calls, ["/status", "/stop"])
+        src = open(os.path.join(os.path.dirname(__file__), "..",
+                                "server.py"), encoding="utf-8").read()
+        self.assertIn('action == "start"', src)
+        self.assertIn("/api/claim", src)
+        js = open(os.path.join(os.path.dirname(__file__), "..",
+                               "public", "app.js"),
+                  encoding="utf-8").read()
+        self.assertIn("api/claim", js)
+
 
 if __name__ == "__main__":
     unittest.main()
