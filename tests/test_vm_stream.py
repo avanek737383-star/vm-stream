@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.10")
+        self.assertEqual(server.VERSION, "1.0.11")
 
 
 class ProgressTest(unittest.TestCase):
@@ -259,6 +259,23 @@ class MutualExclusionTest(unittest.TestCase):
                                "public", "app.js"),
                   encoding="utf-8").read()
         self.assertIn("api/claim", js)
+
+
+class AgentDnsFallbackTest(unittest.TestCase):
+    """v1.0.11: MagicDNS loss must not block Windows start."""
+
+    def test_ip_sni_fallback_and_hover(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..",
+                                "server.py"), encoding="utf-8").read()
+        self.assertIn("socket.gaierror", src)
+        self.assertIn("server_hostname=parts.hostname", src)
+        self.assertIn("PC_HOST, parts.port or 443", src)
+        css = open(os.path.join(os.path.dirname(__file__), "..",
+                                "public", "style.css"),
+                   encoding="utf-8").read()
+        self.assertIn("@media (hover: hover)", css)
+        self.assertIn(".btn:not(:disabled):hover", css)
+        self.assertIn(".rail-btn:not(:disabled):hover", css)
 
 
 if __name__ == "__main__":

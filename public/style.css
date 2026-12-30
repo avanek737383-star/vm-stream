@@ -110,7 +110,20 @@ body.live .panel { display: none; }
   flex: 1; padding: 10px 6px; font-size: 14.5px; font-weight: 700;
   border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface); color: var(--text); cursor: pointer;
-  transition: transform .08s ease, opacity .15s ease;
+  transition: transform .08s ease, opacity .15s ease,
+              background-color .15s ease, filter .15s ease;
+}
+/* Hover lightens slightly (Andrew Dec 30); mouse-off removes it.
+   Disabled buttons never light up. */
+@media (hover: hover) {
+  .btn:not(:disabled):hover, .rail-btn:not(:disabled):hover {
+    filter: brightness(1.18);
+    background-color: rgba(255,255,255,.14);
+  }
+  .btn.danger:not(:disabled):hover,
+  .rail-btn.danger:not(:disabled):hover {
+    background-color: rgba(220,38,38,.16);
+  }
 }
 .btn:active { transform: scale(.97); }
 .btn:disabled { opacity: .45; cursor: default; }
@@ -192,7 +205,8 @@ body.live .rail { background: #14141d; border-left-color: #2e2e42; }
   border: 1px solid var(--border); border-radius: 11px;
   background: var(--bg); color: var(--text); cursor: pointer;
   font-family: inherit;
-  transition: transform .08s ease, opacity .15s ease;
+  transition: transform .08s ease, opacity .15s ease,
+              background-color .15s ease, filter .15s ease;
 }
 body.live .rail-btn { background: #1e1e2c; border-color: #34344c; color: #f2f2f8; }
 .rail-btn:active { transform: scale(.95); }

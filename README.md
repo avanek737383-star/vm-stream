@@ -9,6 +9,14 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.0.11 (Dec 30 2026): claim check survives MagicDNS loss. The
+  cloud agent auto-starts on FREEHPGAMER boot (CloudGamingAgent
+  task; no VM/Android starts with it), but the NUC resolv.conf lost
+  tailnet DNS, so "could not check Android (Name does not resolve)"
+  blocked Windows start. Agent calls now fall back to dialing the
+  PC tailnet IP with hostname TLS SNI/verification. Start/Suspend/
+  Shut down (and rail tiles) lighten on hover, never when disabled.
+
 - v1.0.10 (Dec 30 2026): Android/Windows mutual exclusion. Starting
   or connecting to Windows stops Android first (cloud agent /stop);
   switching to Android suspends Windows (Modern Android v1.0.5 claim).

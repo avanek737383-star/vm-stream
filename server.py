@@ -15,14 +15,17 @@ Stdlib only, no dependencies.
 """
 import base64
 import hashlib
+import http.client
 import http.server
 import json
 import os
 import socket
+import ssl
 import struct
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -48,13 +51,48 @@ AGENT_URL = os.environ.get(
 
 
 def _agent_json(path, payload=None, timeout=10):
+    """Ask the cloud agent on FREEHPGAMER. The NUC's resolv.conf can
+    lose MagicDNS (Andrew Dec 30: "Name does not resolve" blocked
+    Windows start even though the agent auto-started fine after the
+    PC reboot), so on a DNS failure dial the PC's tailnet IP
+    directly while keeping the agent hostname for TLS SNI + cert
+    verification -- same server, no DNS needed."""
+    body = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(
-        AGENT_URL + path,
-        data=json.dumps(payload).encode() if payload is not None else None,
+        AGENT_URL + path, data=body,
         headers={"Content-Type": "application/json"},
         method="POST" if payload is not None else "GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read() or b"{}")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read() or b"{}")
+    except urllib.error.URLError as exc:
+        if not isinstance(exc.reason, socket.gaierror):
+            raise
+    parts = urllib.parse.urlsplit(AGENT_URL)
+    if parts.scheme != "https" or not parts.hostname:
+        raise
+    conn = http.client.HTTPSConnection(
+        PC_HOST, parts.port or 443, timeout=timeout,
+        context=ssl.create_default_context())
+    # Dial the IP, verify/present the hostname.
+    conn._context = ssl.create_default_context()
+    raw = socket.create_connection((PC_HOST, parts.port or 443),
+                                   timeout=timeout)
+    conn.sock = conn._context.wrap_socket(
+        raw, server_hostname=parts.hostname)
+    try:
+        conn.request("POST" if payload is not None else "GET",
+                     path, body=body,
+                     headers={"Content-Type": "application/json",
+                              "Host": parts.netloc})
+        resp = conn.getresponse()
+        data = resp.read()
+        if resp.status >= 400:
+            raise urllib.error.HTTPError(
+                AGENT_URL + path, resp.status, resp.reason, {}, None)
+        return json.loads(data or b"{}")
+    finally:
+        conn.close()
 
 
 def claim_pc():
