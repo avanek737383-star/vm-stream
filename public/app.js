@@ -19,6 +19,10 @@ let busyAction = null;
 let live = false; // connecting or connected: screen owns the stage
 let sessionState = "off"; // off | connecting | connected
 let toastTimer = null;
+let busySince = 0;       // epoch ms when the current control action began
+let busyTimer = null;    // 1s ticker: elapsed progress, never a silent wait
+let lastError = "";      // sticky failure text until the next action
+let connectTimer = null; // 20s connect timeout: no silent black screen
 
 function toast(msg, ms = 2600) {
   const el = $("toast");
@@ -79,7 +83,21 @@ function render() {
     pill.className = "pill stopped";
     pill.textContent = "Stopped";
   }
-  detail.textContent = status && status.error
+  const prog = $("progress");
+  if (busyAction) {
+    const secs = Math.max(0, Math.round((Date.now() - busySince) / 1000));
+    prog.classList.remove("hidden");
+    // Honest bar: fills toward the 180s start budget, caps at 95%
+    // until the VM actually reports running + VNC listening.
+    $("progress-bar").style.width =
+      Math.min(95, Math.round(secs / 180 * 100)) + "%";
+    $("progress-text").textContent =
+      busyAction + "… " + secs + "s (gives up at 180s)";
+  } else {
+    prog.classList.add("hidden");
+  }
+  detail.textContent = lastError ? "⚠ " + lastError
+    : status && status.error
     ? status.error
     : (s && (s.ssdPresent === false || s.vmxExists === false) && !s.running
         ? "Windows VM lives on the external SSD (Y:) — plug it into FREEHPGAMER, then Start"
@@ -130,8 +148,11 @@ async function control(action) {
   if (action === "stop" &&
       !confirm("Shut down " + VMS[currentVm].name + " cleanly?")) return;
   busyAction = label + " " + VMS[currentVm].label;
+  busySince = Date.now();
+  lastError = "";
   render();
-  toast(busyAction + "… this can take a minute", 6000);
+  toast(busyAction + "… watch the progress bar", 4000);
+  busyTimer = setInterval(() => { render(); pollStatus(); }, 1000);
   try {
     const res = await fetch("/api/control", {
       method: "POST",
@@ -139,14 +160,26 @@ async function control(action) {
       body: JSON.stringify({ vm: currentVm, action }),
     });
     const data = await res.json();
-    if (!data.ok) throw new Error(data.error || data.output || "control failed");
+    if (!data.ok) {
+      const tail = (data.output || "").trim().split("\n").pop() || "";
+      throw new Error(data.error || tail || "control failed");
+    }
     toast(VMS[currentVm].label + ": " + action + " done");
     if (action !== "start") disconnect(false);
   } catch (e) {
-    toast("⚠ " + e.message, 5000);
+    lastError = e.message;
+    toast("⚠ " + e.message, 9000);
   } finally {
+    clearInterval(busyTimer); busyTimer = null;
     busyAction = null;
     await pollStatus();
+    render();
+    // Start succeeded and the display is up: go straight to it
+    // instead of leaving a stopped-looking panel (or a black void).
+    const s = vmStatus();
+    if (action === "start" && !lastError && s && s.vncListening && !live) {
+      connect();
+    }
   }
 }
 
@@ -185,6 +218,23 @@ async function connect() {
   tryLockLandscape();
   overlay("Connecting to " + VMS[currentVm].label + "…");
   render(); // screen fills the stage immediately, before the socket
+  const connectStart = Date.now();
+  clearInterval(connectTimer);
+  connectTimer = setInterval(() => {
+    if (sessionState !== "connecting") { clearInterval(connectTimer); return; }
+    const secs = Math.round((Date.now() - connectStart) / 1000);
+    if (secs >= 20) {
+      clearInterval(connectTimer);
+      lastError = "Connect timed out after 20s — VM display did not answer. " +
+        "Check the VM is running, then tap Connect to retry.";
+      toast("⚠ " + lastError, 9000);
+      disconnect(false);
+      render();
+    } else {
+      overlay("Connecting to " + VMS[currentVm].label + "… " + secs +
+              "s (gives up at 20s)");
+    }
+  }, 1000);
   let password = "";
   try {
     const res = await fetch("/api/session", { cache: "no-store" });
@@ -198,6 +248,8 @@ async function connect() {
   rfb.clipViewport = false;
   rfb.background = "#000";
   rfb.addEventListener("connect", () => {
+    clearInterval(connectTimer);
+    lastError = "";
     sessionState = "connected";
     overlay(null);
     tryLockLandscape();
@@ -205,6 +257,7 @@ async function connect() {
     render();
   });
   rfb.addEventListener("disconnect", (e) => {
+    clearInterval(connectTimer);
     const clean = e.detail && e.detail.clean;
     rfb = null;
     live = false;

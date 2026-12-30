@@ -97,12 +97,31 @@ switch ($Action) {
     Log "WMI create return=$($proc.ReturnValue) pid=$($proc.ProcessId)"
     if ($proc.ReturnValue -ne 0) { Write-Error "WMI create failed: $($proc.ReturnValue)"; exit 1 }
     $deadline = (Get-Date).AddSeconds(180)
+    $startedAt = Get-Date
     while ((Get-Date) -lt $deadline) {
       Start-Sleep -Seconds 3
       $running = Get-Running
       if (($running -contains $target.vmx) -and (Test-VncPort $target.port)) {
         Log "$Vm running, VNC listening on $($target.port)"
         break
+      }
+      # Fail fast: if the WMI starter already exited and the VM is not
+      # running, power-on died (e.g. Dec 30 2026: no PCIe slot for
+      # SCSI0/Ethernet0, VMX exited in ~3s) - report the VMware log
+      # reason in seconds instead of a silent 180s wait.
+      $starterAlive = [bool](Get-Process -Id $proc.ProcessId -ErrorAction SilentlyContinue)
+      if (-not $starterAlive -and -not ($running -contains $target.vmx) -and
+          ((Get-Date) - $startedAt).TotalSeconds -ge 12) {
+        $reason = ''
+        $vmLog = Join-Path (Split-Path $target.vmx) 'vmware.log'
+        if (Test-Path $vmLog) {
+          $hits = Select-String -Path $vmLog -Pattern 'msg\.pci\.noslotavail|power on failed|unrecoverable error' |
+            Select-Object -Last 1
+          if ($hits) { $reason = ($hits.Line -replace '^.*\]\s*','') }
+        }
+        Log "$Vm FAILED to start (starter exited, VM not running) $reason"
+        Write-Error "Windows VM failed to start: $reason"
+        exit 1
       }
     }
     $running = Get-Running

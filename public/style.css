@@ -81,6 +81,21 @@ body.live .panel { display: none; }
 .pill.stopped { background: var(--muted); color: #fff; }
 .pill.busy { background: var(--warn); color: #fff; }
 .status-detail { color: var(--muted); font-size: 12.5px; }
+.progress {
+  position: relative; flex: 0 0 auto; height: 26px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg);
+}
+.progress.hidden { display: none; }
+#progress-bar {
+  position: absolute; inset: 0 auto 0 0; width: 0%;
+  background: linear-gradient(120deg, var(--accent-a), var(--accent-b));
+  transition: width .5s ease;
+}
+#progress-text {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  height: 100%; font-size: 12.5px; font-weight: 700; color: var(--text);
+  text-shadow: 0 1px 2px var(--surface);
+}
 .screen-placeholder {
   flex: 1 1 auto; min-height: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center;

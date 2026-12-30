@@ -165,7 +165,35 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.5")
+        self.assertEqual(server.VERSION, "1.0.6")
+
+
+class ProgressTest(unittest.TestCase):
+    """v1.0.6: no silent black screen / silent 180s start wait."""
+
+    def _read(self, *parts):
+        path = os.path.join(os.path.dirname(__file__), "..", *parts)
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_progress_bar_and_elapsed(self):
+        html = self._read("public", "index.html")
+        self.assertIn('id="progress"', html)
+        self.assertIn('id="progress-text"', html)
+        js = self._read("public", "app.js")
+        self.assertIn("gives up at 180s", js)
+        self.assertIn("busyTimer = setInterval", js)
+        self.assertIn("lastError", js)  # sticky failure, not just a toast
+
+    def test_connect_timeout_and_autoconnect_after_start(self):
+        js = self._read("public", "app.js")
+        self.assertIn("Connect timed out after 20s", js)
+        self.assertIn('action === "start" && !lastError', js)
+
+    def test_vmctl_fail_fast(self):
+        ps = self._read("pc", "vmctl.ps1")
+        self.assertIn("Fail fast", ps)
+        self.assertIn("noslotavail", ps)
 
 
 if __name__ == "__main__":
