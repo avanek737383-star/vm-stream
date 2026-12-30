@@ -91,7 +91,7 @@ class ConfigTest(unittest.TestCase):
 
 
 class LayoutTest(unittest.TestCase):
-    """v1.0.3 Aero layout: no name header, window-filling panel."""
+    """v1.0.3 Aero layout + v1.0.5 screen-space/orientation overhaul."""
 
     def _read(self, *parts):
         path = os.path.join(os.path.dirname(__file__), "..", *parts)
@@ -114,6 +114,58 @@ class LayoutTest(unittest.TestCase):
         self.assertIn("flex: 1 1 auto; min-height: 0", css)
         self.assertIn("@media (min-width: 701px)", css)
         self.assertIn("prefers-color-scheme: dark", css)
+
+
+
+class RailAndRotationTest(unittest.TestCase):
+    """v1.0.5: right tile rail always, landscape desktop always."""
+
+    def _read(self, *parts):
+        path = os.path.join(os.path.dirname(__file__), "..", *parts)
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_rail_tiles_present(self):
+        html = self._read("public", "index.html")
+        for tile in ('id="toolbar" class="rail"', 'id="btn-keyboard"',
+                     'id="btn-fullscreen"', 'id="btn-esc"', 'id="btn-tab"',
+                     'id="btn-super"', 'id="btn-cad"', 'id="btn-rail-start"',
+                     'id="btn-rail-suspend"', 'id="btn-rail-stop"',
+                     'id="btn-disconnect"', 'id="status-chip"'):
+            self.assertIn(tile, html)
+        # Symbol tiles, not wide text buttons.
+        self.assertIn('class="sym"', html)
+        self.assertNotIn("Ctrl+Alt+Del</button>", html)
+        self.assertNotIn(">Disconnect</button>", html)
+
+    def test_live_hides_panel_and_rotates_portrait_stage(self):
+        css = self._read("public", "style.css")
+        self.assertIn("body.live .panel { display: none; }", css)
+        self.assertIn(".tabs { display: none; }", css)
+        self.assertIn("@media (orientation: portrait)", css)
+        self.assertIn("rotate(90deg)", css)
+        self.assertIn("width: 100cqh; height: 100cqw", css)
+        self.assertIn("--rail: 54px", css)
+        self.assertIn("flex-direction: column", css)  # rail tiles stack
+
+    def test_orientation_lock_and_rescale_wired(self):
+        js = self._read("public", "app.js")
+        self.assertIn('screen.orientation.lock("landscape")', js)
+        self.assertIn("document.documentElement.requestFullscreen", js)
+        self.assertNotIn("wrap.requestFullscreen", js)
+        self.assertIn("orientationchange", js)
+        self.assertIn("visualViewport", js)
+        self.assertIn('classList.toggle("live", live)', js)
+
+    def test_novnc_rotation_patches(self):
+        element = self._read("public", "novnc", "core", "util", "element.js")
+        self.assertIn("offsetWidth", element)
+        self.assertIn("DOMMatrix", element)
+        rfb = self._read("public", "novnc", "core", "rfb.js")
+        self.assertIn("this._screen.clientWidth", rfb)
+
+    def test_version_105(self):
+        self.assertEqual(server.VERSION, "1.0.5")
 
 
 if __name__ == "__main__":

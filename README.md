@@ -9,6 +9,21 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.0.5 (Dec 30 2026): screen space/orientation overhaul (Andrew's
+  video: portrait header ate the top, landscape side controls left a
+  narrow screen). Connected/connecting, the desktop fills the whole
+  window left of a slim right-side tiled symbol rail (Keys/Full/Esc/
+  Tab/Win/C+A+D/Start/Susp/Off/Exit) that stays upright on the right
+  in both orientations; tabs/panel/power/connect rows hide while live,
+  status shrinks to an overlay chip. Desktop is landscape regardless
+  of phone orientation: screen.orientation.lock('landscape') is tried
+  on connect/fullscreen (Android), and in portrait the stage is
+  CSS-rotated 90deg at full size (iOS Safari rejects the lock), with
+  rotation-aware touch mapping + layout-box autoscale patched into
+  vendored noVNC (core/util/element.js, core/rfb.js). Fullscreen now
+  takes the whole page so the rail stays. Disconnected: compact
+  controls, placeholder fills the rest.
+
 - v1.0.4 (Dec 29 2026): fresh Windows 11 VM on external SSD
   (Y:\VMware Virtual Machines\Win11-Fresh, 256 GB growable disk) after
   the old encrypted VM password was lost; old VM deleted (50.3 GB

@@ -9,42 +9,66 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<nav class="tabs" role="tablist">
-  <button id="tab-windows" class="tab" role="tab">🪟 Windows VM</button>
-</nav>
+<main id="stage">
+  <div id="stage-inner">
+    <!-- Single VM since v1.0.2: tab kept in the DOM for app.js, never
+         shown — it was pure header height on the phone. -->
+    <nav class="tabs" role="tablist" aria-hidden="true">
+      <button id="tab-windows" class="tab" role="tab" tabindex="-1">🪟 Windows VM</button>
+    </nav>
 
-<section class="panel">
-  <div class="status-row">
-    <span id="status-pill" class="pill unknown">Checking…</span>
-    <span id="status-detail" class="status-detail"></span>
-  </div>
-  <div class="power-row">
-    <button id="btn-start" class="btn">▶ Start</button>
-    <button id="btn-suspend" class="btn">⏸ Suspend</button>
-    <button id="btn-stop" class="btn danger">⏻ Shut down</button>
-  </div>
-  <div class="screen-placeholder" aria-hidden="true">
-    <span>🪟</span>
-    <p>Windows 11 desktop will appear here once connected.</p>
-  </div>
-  <button id="btn-connect" class="btn primary big">Connect</button>
-  <p class="hint" id="hint">Tip: rotate to landscape and go fullscreen once connected — the VM desktop is wide, the phone is not.</p>
-</section>
+    <section class="panel">
+      <div class="status-row">
+        <span id="status-pill" class="pill unknown">Checking…</span>
+        <span id="status-detail" class="status-detail"></span>
+      </div>
+      <div class="screen-placeholder" aria-hidden="true">
+        <span>🪟</span>
+        <p>Windows 11 desktop will appear here once connected.<br>
+        It stays landscape either way you hold the phone.</p>
+      </div>
+      <div class="power-row">
+        <button id="btn-start" class="btn">▶ Start</button>
+        <button id="btn-suspend" class="btn">⏸ Suspend</button>
+        <button id="btn-stop" class="btn danger">⏻ Shut down</button>
+      </div>
+      <button id="btn-connect" class="btn primary big">Connect</button>
+      <p class="hint" id="hint">Controls live in the tile rail on the right — same spot in portrait and landscape.</p>
+    </section>
 
-<section id="screen-wrap" class="screen-wrap hidden">
-  <div id="screen"></div>
-  <div id="screen-overlay" class="screen-overlay hidden"><span id="overlay-text">Connecting…</span></div>
-</section>
+    <section id="screen-wrap" class="screen-wrap hidden">
+      <div id="screen"></div>
+      <div id="screen-overlay" class="screen-overlay hidden"><span id="overlay-text">Connecting…</span></div>
+    </section>
 
-<section id="toolbar" class="toolbar hidden">
-  <button id="btn-keyboard" class="btn small">⌨️ Keyboard</button>
-  <button id="btn-fullscreen" class="btn small">⛶ Fullscreen</button>
-  <button id="btn-esc" class="btn small">Esc</button>
-  <button id="btn-tab" class="btn small">Tab</button>
-  <button id="btn-super" class="btn small">⊞</button>
-  <button id="btn-cad" class="btn small">Ctrl+Alt+Del</button>
-  <button id="btn-disconnect" class="btn small danger">Disconnect</button>
-</section>
+    <div id="status-chip" class="status-chip hidden" aria-hidden="true">● Connecting…</div>
+  </div>
+</main>
+
+<!-- Right-side tiled symbol rail: always visible, always upright on the
+     right, portrait and landscape alike (Andrew, Dec 30 2026). -->
+<aside id="toolbar" class="rail" aria-label="VM controls">
+  <button id="btn-keyboard" class="rail-btn" title="Keyboard" aria-label="Keyboard">
+    <span class="sym">⌨</span><span class="lbl">Keys</span></button>
+  <button id="btn-fullscreen" class="rail-btn" title="Fullscreen" aria-label="Fullscreen">
+    <span class="sym">⛶</span><span class="lbl">Full</span></button>
+  <button id="btn-esc" class="rail-btn" title="Escape" aria-label="Escape">
+    <span class="sym">⎋</span><span class="lbl">Esc</span></button>
+  <button id="btn-tab" class="rail-btn" title="Tab" aria-label="Tab">
+    <span class="sym">⇥</span><span class="lbl">Tab</span></button>
+  <button id="btn-super" class="rail-btn" title="Windows key" aria-label="Windows key">
+    <span class="sym">⊞</span><span class="lbl">Win</span></button>
+  <button id="btn-cad" class="rail-btn" title="Ctrl+Alt+Del" aria-label="Ctrl Alt Delete">
+    <span class="sym">⌦</span><span class="lbl">C+A+D</span></button>
+  <button id="btn-rail-start" class="rail-btn" title="Start VM" aria-label="Start VM">
+    <span class="sym">▶</span><span class="lbl">Start</span></button>
+  <button id="btn-rail-suspend" class="rail-btn" title="Suspend VM" aria-label="Suspend VM">
+    <span class="sym">⏸</span><span class="lbl">Susp</span></button>
+  <button id="btn-rail-stop" class="rail-btn danger" title="Shut down VM" aria-label="Shut down VM">
+    <span class="sym">⏻</span><span class="lbl">Off</span></button>
+  <button id="btn-disconnect" class="rail-btn danger" title="Disconnect" aria-label="Disconnect">
+    <span class="sym">✕</span><span class="lbl">Exit</span></button>
+</aside>
 
 <textarea id="kbd-capture" autocomplete="off" autocorrect="off" autocapitalize="off"
   spellcheck="false" aria-hidden="true" tabindex="-1"></textarea>

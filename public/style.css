@@ -10,6 +10,7 @@
   --danger: #dc2626;
   --ok: #16a34a;
   --warn: #d97706;
+  --rail: 54px; /* right tile rail; the screen gets everything else */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -26,17 +27,33 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  padding: max(12px, env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
-  margin: 0;
   height: 100vh; height: 100dvh;
-  display: flex; flex-direction: column; gap: 10px;
+  display: flex; flex-direction: row;
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
 }
-.tabs { display: flex; gap: 8px; margin: 0; flex: 0 0 auto; }
-@media (min-width: 701px) {
-  .hint { display: none; } /* rotate-to-landscape tip is phone-only */
+/* Connected/connecting: black stage, screen owns every pixel left of
+   the rail — no tabs, no panel, no power/connect rows. */
+body.live { background: #000; }
+
+#stage {
+  flex: 1 1 auto; min-width: 0; min-height: 0;
+  display: flex;
+  padding: max(10px, env(safe-area-inset-top)) 8px
+           max(10px, env(safe-area-inset-bottom))
+           max(10px, env(safe-area-inset-left));
 }
+body.live #stage {
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom)
+           env(safe-area-inset-left);
+}
+#stage-inner {
+  position: relative; flex: 1 1 auto; min-width: 0; min-height: 0;
+  container-type: size; /* cqw/cqh size the rotated portrait stage */
+}
+
+.tabs { display: none; } /* one VM: the tab row was wasted height */
 .tab {
   flex: 1; padding: 12px 8px; font-size: 16px; font-weight: 700;
   border: 1px solid var(--border); border-radius: 14px;
@@ -46,24 +63,36 @@ body {
   color: #fff; border-color: transparent;
   background: linear-gradient(120deg, var(--accent-a), var(--accent-b));
 }
+
+/* Disconnected: compact controls, placeholder takes the rest. */
 .panel {
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 16px; padding: clamp(14px, 2.5vmin, 28px);
-  flex: 1 1 auto; min-height: 0;
-  display: flex; flex-direction: column;
+  border-radius: 16px; padding: 10px 12px;
+  height: 100%; min-height: 0;
+  display: flex; flex-direction: column; gap: 8px;
 }
-.status-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+body.live .panel { display: none; }
+.status-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 0 0 auto; }
 .pill {
-  font-size: 13px; font-weight: 700; padding: 5px 12px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; padding: 4px 11px; border-radius: 999px;
   background: var(--border); color: var(--text);
 }
 .pill.running { background: var(--ok); color: #fff; }
 .pill.stopped { background: var(--muted); color: #fff; }
 .pill.busy { background: var(--warn); color: #fff; }
-.status-detail { color: var(--muted); font-size: 13px; }
-.power-row { display: flex; gap: 8px; margin: 14px 0 10px; flex: 0 0 auto; }
+.status-detail { color: var(--muted); font-size: 12.5px; }
+.screen-placeholder {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; text-align: center; padding: 16px;
+  border: 2px dashed var(--border); border-radius: 14px;
+  background: var(--bg); color: var(--muted);
+}
+.screen-placeholder span { font-size: clamp(48px, 12vmin, 110px); line-height: 1; }
+.screen-placeholder p { margin: 0; font-size: 14.5px; line-height: 1.45; }
+.power-row { display: flex; gap: 8px; flex: 0 0 auto; }
 .btn {
-  flex: 1; padding: 12px 8px; font-size: 15px; font-weight: 700;
+  flex: 1; padding: 10px 6px; font-size: 14.5px; font-weight: 700;
   border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface); color: var(--text); cursor: pointer;
   transition: transform .08s ease, opacity .15s ease;
@@ -75,69 +104,100 @@ body {
   width: 100%; color: #fff; border-color: transparent;
   background: linear-gradient(120deg, var(--accent-a), var(--accent-b));
 }
-.btn.big { padding: 16px; font-size: clamp(18px, 3vmin, 28px); border-radius: 14px; }
-#btn-connect { flex: 0 0 auto; min-height: 64px; margin-top: 12px; }
-.screen-placeholder {
-  flex: 1 1 auto; min-height: 120px; margin-top: 4px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 8px; text-align: center; padding: 16px;
-  border: 2px dashed var(--border); border-radius: 14px;
-  background: var(--bg); color: var(--muted);
+.btn.big { padding: 13px; font-size: clamp(17px, 3vmin, 24px); border-radius: 14px; }
+#btn-connect { flex: 0 0 auto; min-height: 52px; }
+.hint { color: var(--muted); font-size: 12.5px; margin: 0 2px; flex: 0 0 auto; }
+@media (min-width: 701px), (max-height: 500px) {
+  .hint { display: none; } /* rail note is phone-portrait only */
 }
-.screen-placeholder span { font-size: clamp(48px, 10vmin, 96px); line-height: 1; }
-.screen-placeholder p { margin: 0; font-size: 15px; }
-.btn.small { flex: 0 0 auto; padding: 9px 12px; font-size: 14px; }
-.hint { color: var(--muted); font-size: 13px; margin: 10px 2px 0; }
+
+/* The VM screen. Landscape: fills the stage left of the rail.
+   Portrait: the stage itself is rotated 90deg so the desktop is
+   landscape at full size regardless of how the phone is held
+   (iOS Safari rejects screen.orientation.lock, so CSS does it);
+   the rail outside the stage stays upright on the right.
+   Layout box swaps via container units: width = stage height,
+   height = stage width, centered, then rotated about its center —
+   visually it exactly fills the stage. noVNC coordinate/scale
+   patches in core/util/element.js + core/rfb.js handle the rotation. */
 .screen-wrap {
-  position: relative; margin: 0; background: #000;
-  border-radius: 14px; overflow: hidden;
-  flex: 1 1 auto; min-height: 0;
+  position: absolute; inset: 0; margin: 0; background: #000;
+  overflow: hidden;
 }
-/* Connected (or connecting): the VM screen owns the window; controls
-   shrink to a compact bar above it. Layout only — streaming untouched. */
-body:has(.screen-wrap:not(.hidden)) .tabs { display: none; }
-body:has(.screen-wrap:not(.hidden)) .panel {
-  flex: 0 0 auto; padding: 10px 14px;
+@media (orientation: portrait) {
+  body.live .screen-wrap {
+    inset: auto; left: 50%; top: 50%;
+    width: 100dvh; height: calc(100dvw - var(--rail));
+    width: 100cqh; height: 100cqw;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
 }
-body:has(.screen-wrap:not(.hidden)) .power-row { margin: 8px 0; }
-body:has(.screen-wrap:not(.hidden)) #btn-connect {
-  flex: 0 0 auto; min-height: 0; padding: 10px; font-size: 16px;
-}
-body:has(.screen-wrap:not(.hidden)) .hint { display: none; }
-body:has(.screen-wrap:not(.hidden)) .screen-placeholder { display: none; }
-.screen-wrap:fullscreen { height: 100%; border-radius: 0; }
-#screen { width: 100%; height: 100%; }
+#screen { width: 100%; height: 100%; touch-action: none; }
 #screen canvas { display: block; }
 .screen-overlay {
   position: absolute; inset: 0; display: flex; align-items: center;
   justify-content: center; color: #fff; background: rgba(0,0,0,.55);
   font-size: 17px; font-weight: 700; pointer-events: none;
-  transition: opacity .3s ease;
+  transition: opacity .3s ease; text-align: center; padding: 16px;
 }
-.toolbar {
-  display: flex; gap: 8px; margin: 0; overflow-x: auto; flex: 0 0 auto;
-  padding-bottom: 4px; scrollbar-width: none;
+/* Compact status while live: a small chip over the screen corner,
+   never a header row eating screen height. */
+.status-chip {
+  position: absolute; top: 6px; left: 6px; z-index: 5;
+  padding: 3px 10px; border-radius: 999px;
+  background: rgba(0,0,0,.55); color: #fff;
+  font-size: 12px; font-weight: 700; pointer-events: none;
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
 }
-.toolbar::-webkit-scrollbar { display: none; }
+
+/* Right tiled symbol rail — same in portrait and landscape, live or
+   not. Tiles share the full height so every one is an easy target;
+   session tiles dim out while disconnected. */
+.rail {
+  flex: 0 0 auto;
+  width: calc(var(--rail) + env(safe-area-inset-right));
+  padding: max(6px, env(safe-area-inset-top))
+           calc(5px + env(safe-area-inset-right))
+           max(6px, env(safe-area-inset-bottom)) 5px;
+  display: flex; flex-direction: column; gap: 5px;
+  background: var(--surface); border-left: 1px solid var(--border);
+}
+body.live .rail { background: #14141d; border-left-color: #2e2e42; }
+.rail-btn {
+  flex: 1 1 0; min-height: 0; width: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; padding: 2px 0;
+  border: 1px solid var(--border); border-radius: 11px;
+  background: var(--bg); color: var(--text); cursor: pointer;
+  font-family: inherit;
+  transition: transform .08s ease, opacity .15s ease;
+}
+body.live .rail-btn { background: #1e1e2c; border-color: #34344c; color: #f2f2f8; }
+.rail-btn:active { transform: scale(.95); }
+.rail-btn:disabled { opacity: .32; cursor: default; }
+.rail-btn.danger { color: var(--danger); }
+.rail-btn .sym { font-size: 19px; line-height: 1.1; font-weight: 700; }
+.rail-btn .lbl { font-size: 9px; line-height: 1; font-weight: 700; letter-spacing: .02em; opacity: .75; }
+@media (max-height: 430px) {
+  .rail-btn .lbl { display: none; } /* short landscape: symbols only */
+  .rail-btn .sym { font-size: 17px; }
+}
+
 .hidden { display: none !important; }
 #kbd-capture {
   position: fixed; left: 0; bottom: 0; width: 10px; height: 10px;
   opacity: 0.01; border: 0; padding: 0; resize: none;
 }
 .toast {
-  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom));
+  position: fixed; left: calc(50% - var(--rail) / 2);
+  bottom: calc(24px + env(safe-area-inset-bottom));
   transform: translateX(-50%) translateY(8px);
   background: var(--text); color: var(--bg);
   padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 600;
-  opacity: 0; pointer-events: none; max-width: 92vw; text-align: center;
+  opacity: 0; pointer-events: none; max-width: calc(92vw - var(--rail)); text-align: center;
   transition: opacity .26s ease, transform .26s ease; z-index: 50;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 @media (prefers-reduced-motion: reduce) {
-  .toast, .btn, .screen-overlay { transition: opacity .1s ease; }
-}
-
-@media (max-width: 560px) {
-  .btn { padding: 12px 4px; font-size: 14px; }
-  .btn.small { padding: 9px 12px; }
+  .toast, .btn, .rail-btn, .screen-overlay { transition: opacity .1s ease; }
 }

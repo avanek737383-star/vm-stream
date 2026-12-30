@@ -829,6 +829,15 @@ export default class RFB extends EventTargetMixin {
 
     // Gets the the size of the available screen
     _screenSize() {
+        // VM Stream v1.0.5: use the layout box, not
+        // getBoundingClientRect() — under the CSS-rotated portrait
+        // stage the rect is the axis-aligned visual box with
+        // width/height swapped, which would autoscale the desktop
+        // to the wrong aspect. clientWidth/Height are unrotated.
+        if (this._screen.clientWidth && this._screen.clientHeight) {
+            return { w: this._screen.clientWidth,
+                     h: this._screen.clientHeight };
+        }
         let r = this._screen.getBoundingClientRect();
         return { w: r.width, h: r.height };
     }
