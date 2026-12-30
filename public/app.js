@@ -26,6 +26,8 @@ let connectTimer = null; // 20s connect timeout: no silent black screen
 let statusInFlight = false; // polls must not overlap/out-of-order
 let statusStale = "";       // last check failed; keep last good state
 let wantReconnect = false;  // was connected, dropped (VM reboot?)
+let wantAutoConnect = new URLSearchParams(location.search)
+  .get("autoconnect") === "1"; // until first connect / manual exit
 let reconnectUntil = 0;
 
 function toast(msg, ms = 2600) {
@@ -141,7 +143,7 @@ async function pollStatus() {
   statusInFlight = true;
   try {
     const ctl = new AbortController();
-    const to = setTimeout(() => ctl.abort(), 12000);
+    const to = setTimeout(() => ctl.abort(), 6000); // server answers from cache
     const res = await fetch("/api/status", { cache: "no-store", signal: ctl.signal });
     clearTimeout(to);
     const data = await res.json();
@@ -149,7 +151,7 @@ async function pollStatus() {
     // (Andrew Dec 30: status jumped Running -> Stopped/Check failed
     // around a reboot/focus return and kicked him to the panel).
     if (data && data.vms && Object.keys(data.vms).length) {
-      status = data; statusStale = data.error ? "rechecking…" : "";
+      status = data; statusStale = ""; // server error text is already human
     } else if (!status) {
       status = { vms: {}, error: "Status check failed — retrying…" };
     } else statusStale = "status check hiccup — showing last known, retrying…";
@@ -159,6 +161,10 @@ async function pollStatus() {
   } finally { statusInFlight = false; }
   render();
   const s = vmStatus();
+  if (!s) setTimeout(pollStatus, 1500); // first refresh still landing
+  if (wantAutoConnect && !live && s && s.vncListening) {
+    wantAutoConnect = false; connect();
+  }
   if (wantReconnect && !live && s && s.vncListening) {
     wantReconnect = false; connect();
   } else if (wantReconnect && Date.now() > reconnectUntil) {
@@ -270,16 +276,44 @@ async function connect() {
   const url = proto + "//" + location.host + "/websockify?vm=" + currentVm;
   rfb = new RFB($("screen"), url, { credentials: { password } });
   rfb.scaleViewport = true;
-  rfb.resizeSession = false;
+  // Ask the guest to resize its desktop to the stage (window minus the
+  // right rail) so the stream fills it instead of letterboxing inside
+  // an invisible black border (Andrew Dec 30). If VMware refuses, the
+  // visible canvas edge + dot cursor below keep the boundary honest.
+  rfb.resizeSession = true;
   rfb.clipViewport = false;
-  rfb.background = "#000";
+  rfb.showDotCursor = true; // mouse must never vanish over the canvas
+  rfb.background = "#23232e"; // letterbox visibly not-the-desktop
   rfb.addEventListener("connect", () => {
     clearInterval(connectTimer);
     lastError = "";
     sessionState = "connected";
-    overlay(null);
+    // RFB "connect" precedes the first frame; a black rectangle with
+    // no words reads as broken. Hold the overlay until pixels land
+    // (or 8s, for a genuinely black guest screen).
+    overlay("Connected — waiting for the first picture…");
+    const t0 = Date.now();
+    const frameWait = setInterval(() => {
+      const cv = document.querySelector("#screen canvas");
+      let lit = false;
+      if (cv && cv.width > 0 && cv.height > 0) {
+        try {
+          const px = cv.getContext("2d", { willReadFrequently: true })
+            .getImageData(0, 0, Math.min(cv.width, 64),
+                          Math.min(cv.height, 64)).data;
+          for (let i = 0; i < px.length; i += 16) {
+            if (px[i] > 12 || px[i + 1] > 12 || px[i + 2] > 12) {
+              lit = true; break;
+            }
+          }
+        } catch (e) { lit = true; }
+      }
+      if (lit || Date.now() - t0 > 8000 || sessionState !== "connected") {
+        clearInterval(frameWait); overlay(null);
+      }
+    }, 400);
     tryLockLandscape();
-    toast("Connected — desktop stays landscape, controls on the right");
+    toast("Connected — desktop fills the window, controls on the right");
     render();
   });
   rfb.addEventListener("disconnect", (e) => {
@@ -311,6 +345,7 @@ async function connect() {
 
 function disconnect(notify = true) {
   wantReconnect = false;
+  wantAutoConnect = false;
   live = false;
   sessionState = "off";
   unlockOrientation();
@@ -421,15 +456,7 @@ $("btn-super").addEventListener("click", () => rfb && rfb.sendKey(KEY.Super_L, "
 $("btn-cad").addEventListener("click", () => rfb && rfb.sendCtrlAltDel());
 
 render();
-pollStatus().then(() => {
-  // Launcher entries pass autoconnect=1: if the VM is already up, go
-  // straight to its screen; if not, the Start button is right there.
-  const s = vmStatus();
-  if (new URLSearchParams(location.search).get("autoconnect") === "1" &&
-      s && s.vncListening) {
-    connect();
-  }
-});
+pollStatus(); // autoconnect fires inside pollStatus when status lands
 setInterval(pollStatus, 8000);
 
 // Unfocused-window keepalive (Andrew Dec 30, 2026): while another app

@@ -9,6 +9,20 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.0.9 (Dec 30 2026): status stopped flapping Running/Stopped with
+  raw SSH banner/kex errors. Root cause was a pile-up loop: browser
+  polls aborted at 12s while server SSH status ran up to 25s, each new
+  poll launched another SSH session, and FREEHPGAMER's sshd started
+  resetting banners under load. /api/status now answers instantly from
+  cache (stale-while-revalidate, single-flight background refresh),
+  the VNC display socket is the primary running truth, SSH metadata
+  is rare with backoff, control actions retry once on SSH-never-got-in,
+  and errors are human ("PC is busy…"). Connect: guest resizeSession
+  on so the desktop fills the window minus the right rail instead of
+  letterboxing in an invisible black border; visible canvas edge,
+  dot-cursor fallback so the mouse never vanishes, and the overlay
+  holds until the first picture actually lands.
+
 - v1.0.5 (Dec 30 2026): screen space/orientation overhaul (Andrew's
   video: portrait header ate the top, landscape side controls left a
   narrow screen). Connected/connecting, the desktop fills the whole
@@ -68,8 +82,8 @@ Think of it like a baby monitor for a computer in another room:
 
 - VNC is changed-rectangles, not a video codec: great for desktop/admin,
   laggy for video/games. No audio over VNC, no clipboard sync.
-- Guest resolution is fixed-framebuffer; the page scales it to the phone.
-  Landscape + fullscreen is the good view.
+- The page asks the guest to resize to the stage (resizeSession); if
+  VMware refuses, the framebuffer letterboxes with a visible edge.
 - The VNC password (8 chars, RFB DES) lives in the `.vmx` files on the PC
   and in `~/.config/vm-stream/vnc-password` on the NUC (0600). It is only
   ever served over the tailnet. Treat the `.vmx` files as secrets.

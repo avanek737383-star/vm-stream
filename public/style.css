@@ -136,7 +136,7 @@ body.live .panel { display: none; }
    visually it exactly fills the stage. noVNC coordinate/scale
    patches in core/util/element.js + core/rfb.js handle the rotation. */
 .screen-wrap {
-  position: absolute; inset: 0; margin: 0; background: #000;
+  position: absolute; inset: 0; margin: 0; background: #23232e;
   overflow: hidden;
 }
 @media (orientation: portrait) {
@@ -148,7 +148,14 @@ body.live .panel { display: none; }
   }
 }
 #screen { width: 100%; height: 100%; touch-action: none; }
-#screen canvas { display: block; }
+#screen canvas {
+  display: block;
+  /* Visible desktop edge: if the guest cannot resize to the stage,
+     the letterbox boundary must be seeable, not an invisible border
+     where the mouse mysteriously disappears (Andrew Dec 30). */
+  outline: 1px solid rgba(255,255,255,.45) !important;
+  box-shadow: 0 0 0 4px rgba(0,0,0,.35), 0 8px 32px rgba(0,0,0,.5);
+}
 .screen-overlay {
   position: absolute; inset: 0; display: flex; align-items: center;
   justify-content: center; color: #fff; background: rgba(0,0,0,.55);

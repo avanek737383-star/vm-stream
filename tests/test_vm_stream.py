@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.8")
+        self.assertEqual(server.VERSION, "1.0.9")
 
 
 class ProgressTest(unittest.TestCase):
@@ -203,6 +203,34 @@ class ProgressTest(unittest.TestCase):
         self.assertIn("Fail fast", ps)
         self.assertIn("noslotavail", ps)
 
+
+
+
+class StatusFlapTest(unittest.TestCase):
+    """v1.0.9: status must not flap or hammer sshd (Andrew Dec 30)."""
+
+    def _read(self, *parts):
+        path = os.path.join(os.path.dirname(__file__), "..", *parts)
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_single_flight_stale_while_revalidate(self):
+        src = self._read("server.py")
+        self.assertIn("single-flight", src)
+        self.assertIn("STATUS_SSH_RETRY", src)
+        self.assertIn("_apply_vnc_truth", src)
+        self.assertIn("PC is busy", src)
+        # Raw SSH internals must never be formatted into the UI error.
+        self.assertNotIn('PC control channel: %s', src)
+        self.assertIn('"ServerAliveInterval=3"', src)
+
+    def test_connect_fills_and_cursor_visible(self):
+        js = self._read("public", "app.js")
+        self.assertIn("rfb.resizeSession = true", js)
+        self.assertIn("rfb.showDotCursor = true", js)
+        self.assertIn("waiting for the first picture", js)
+        css = self._read("public", "style.css")
+        self.assertIn("outline: 1px solid rgba(255,255,255,.45)", css)
 
 if __name__ == "__main__":
     unittest.main()

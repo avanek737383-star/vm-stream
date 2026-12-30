@@ -44,8 +44,20 @@ VMS = {
 ACTIONS = {"start", "stop", "suspend", "hardstop"}
 ACTION_TIMEOUTS = {"start": 210, "stop": 150, "suspend": 150, "hardstop": 60}
 
-_status_cache = {"at": 0.0, "data": None}
+# Status is stale-while-revalidate + single-flight. Andrew Dec 30 2026:
+# the browser aborted a 12s poll while the server's SSH status could run
+# 25s, the next poll launched another SSH session, and the pile-up made
+# FREEHPGAMER's sshd answer with banner/kex resets -- which the page then
+# displayed raw while flipping Running/Stopped. Now /api/status answers
+# instantly from cache, at most ONE background refresh ever runs, the
+# VNC display socket is the primary "running" truth, SSH metadata is
+# asked for rarely (and with backoff), and raw SSH errors never reach UI.
+_status_cache = {"at": 0.0, "data": None, "refreshing": False,
+                 "next_try": 0.0, "failures": 0, "ssh_at": 0.0}
 _status_lock = threading.Lock()
+STATUS_REFRESH_AFTER = 10.0     # serve cache; refresh in background past this
+STATUS_SSH_EVERY = 300.0        # metadata cadence while display is up
+STATUS_SSH_RETRY = (20.0, 45.0, 90.0, 180.0)  # backoff while it is not
 
 
 def vnc_password():
@@ -61,7 +73,10 @@ def ssh_vmctl(command, timeout):
     argv = [
         "ssh", "-i", SSH_KEY,
         "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=8",
+        "-o", "ConnectTimeout=5",
+        "-o", "ConnectionAttempts=1",
+        "-o", "ServerAliveInterval=3",
+        "-o", "ServerAliveCountMax=2",
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "LogLevel=ERROR",
         "owner@" + PC_HOST,
@@ -71,7 +86,7 @@ def ssh_vmctl(command, timeout):
     return proc.returncode, (proc.stdout or "").strip(), (proc.stderr or "").strip()
 
 
-def vnc_reachable(port, timeout=1.5):
+def vnc_reachable(port, timeout=4.0):  # PC under install load answers in seconds
     try:
         with socket.create_connection((PC_HOST, port), timeout=timeout):
             return True
@@ -79,52 +94,113 @@ def vnc_reachable(port, timeout=1.5):
         return False
 
 
-def get_status():
-    now = time.time()
-    with _status_lock:
-        if _status_cache["data"] is not None and now - _status_cache["at"] < 4:
-            return _status_cache["data"]
-    data = {"ok": True, "version": VERSION, "pc": PC_HOST, "vms": {}, "error": None}
+def _blank_status(error=None):
+    return {"ok": True, "version": VERSION, "pc": PC_HOST, "vms": {},
+            "error": error}
+
+
+def _apply_vnc_truth(data):
+    """The display socket outranks SSH: if VNC answers, the VM is up,
+    whatever a delayed control channel last claimed."""
+    for key, meta in VMS.items():
+        entry = data["vms"].setdefault(key, {
+            "name": meta["name"], "label": meta["label"],
+            "running": False, "vncListening": False,
+            "needsPassword": False, "vmxExists": True, "ssdPresent": True})
+        if vnc_reachable(meta["vnc_port"]) or vnc_reachable(meta["vnc_port"]):
+            entry["running"] = True
+            entry["vncListening"] = True
+            data["error"] = None
+    return data
+
+
+def _refresh_status():
+    """One refresh at a time (guarded by _status_cache['refreshing']).
+    VNC first; SSH only when metadata is due or the display is down."""
     try:
-        rc, out, err = ssh_vmctl("status", timeout=25)
-        parsed = json.loads(out) if rc == 0 and out else None
-        if not isinstance(parsed, dict):
-            raise ValueError(err or out or "empty status from PC")
-        for key, meta in VMS.items():
-            entry = parsed.get(key, {})
-            data["vms"][key] = {
-                "name": meta["name"],
-                "label": meta["label"],
-                "running": bool(entry.get("running")),
-                "vncListening": bool(entry.get("vncListening")),
-                "needsPassword": bool(entry.get("needsPassword")),
-                "vmxExists": bool(entry.get("vmxExists", True)),
-                "ssdPresent": bool(entry.get("ssdPresent", True)),
-            }
-    except Exception as exc:  # SSH down: keep last good, VNC can upgrade
         with _status_lock:
             last = _status_cache["data"]
-        if last and last.get("vms"):
-            data = json.loads(json.dumps(last))
-            data["error"] = "PC control channel hiccup — showing last known status"
-            for key, meta in VMS.items():
-                if vnc_reachable(meta["vnc_port"]):
-                    data["vms"][key]["running"] = True
-                    data["vms"][key]["vncListening"] = True
-        else:
-            data["error"] = "PC control channel: %s" % exc
-            for key, meta in VMS.items():
-                reachable = vnc_reachable(meta["vnc_port"])
-                data["vms"][key] = {
-                    "name": meta["name"],
-                    "label": meta["label"],
-                    "running": reachable,
-                    "vncListening": reachable,
-                }
+            ssh_at = _status_cache["ssh_at"]
+        data = (json.loads(json.dumps(last)) if last and last.get("vms")
+                else _blank_status())
+        data["version"] = VERSION
+        _apply_vnc_truth(data)
+        display_up = any(v.get("vncListening") for v in data["vms"].values())
+        now = time.time()
+        ssh_due = now >= _status_cache["next_try"] and (
+            not display_up or now - ssh_at >= STATUS_SSH_EVERY)
+        if display_up and ssh_at == 0.0:
+            # Display truth is enough to answer; metadata can wait for
+            # the next background cycle instead of blocking first paint.
+            with _status_lock:
+                _status_cache["ssh_at"] = now
+            ssh_due = False
+        if ssh_due:
+            try:
+                rc, out, err = ssh_vmctl("status", timeout=15)
+                parsed = json.loads(out) if rc == 0 and out else None
+                if not isinstance(parsed, dict):
+                    raise ValueError("status unavailable")
+                for key, meta in VMS.items():
+                    entry = parsed.get(key, {})
+                    data["vms"][key] = {
+                        "name": meta["name"], "label": meta["label"],
+                        "running": bool(entry.get("running")),
+                        "vncListening": bool(entry.get("vncListening")),
+                        "needsPassword": bool(entry.get("needsPassword")),
+                        "vmxExists": bool(entry.get("vmxExists", True)),
+                        "ssdPresent": bool(entry.get("ssdPresent", True)),
+                    }
+                data["error"] = None
+                with _status_lock:
+                    _status_cache["failures"] = 0
+                    _status_cache["ssh_at"] = time.time()
+                    _status_cache["next_try"] = 0.0
+                _apply_vnc_truth(data)  # display still outranks metadata
+            except Exception:
+                # Never surface banner/kex/SSH internals; never let a
+                # failed check overwrite a known-good running VM.
+                with _status_lock:
+                    fails = _status_cache["failures"] + 1
+                    _status_cache["failures"] = fails
+                    delay = STATUS_SSH_RETRY[
+                        min(fails - 1, len(STATUS_SSH_RETRY) - 1)]
+                    _status_cache["next_try"] = time.time() + delay
+                if not display_up:
+                    data["error"] = ("PC is busy — control channel delayed, "
+                                     "retrying automatically")
+        with _status_lock:
+            _status_cache["at"] = time.time()  # completion, not start
+            _status_cache["data"] = data
+        return data
+    finally:
+        with _status_lock:
+            _status_cache["refreshing"] = False
+
+
+def get_status():
+    """Instant answer from cache; refresh happens in the background.
+    Even the first call answers instantly ("Checking…"); the client
+    re-polls quickly until the first refresh lands."""
     with _status_lock:
-        _status_cache["at"] = now
-        _status_cache["data"] = data
-    return data
+        data = _status_cache["data"]
+        age = time.time() - _status_cache["at"]
+        refreshing = _status_cache["refreshing"]
+        if refreshing:
+            return data if data is not None else _blank_status(
+                "Checking VM status…")
+        if data is not None and age < STATUS_REFRESH_AFTER:
+            return data
+        _status_cache["refreshing"] = True
+    threading.Thread(target=_refresh_status, daemon=True).start()
+    return data if data is not None else _blank_status("Checking VM status…")
+
+
+def force_status_refresh():
+    with _status_lock:
+        _status_cache["at"] = 0.0
+        _status_cache["next_try"] = 0.0
+        _status_cache["ssh_at"] = 0.0
 
 
 # --- WebSocket <-> VNC bridge -------------------------------------------------
@@ -328,8 +404,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_json({"ok": False, "error": "unknown vm/action"}, status=400)
             return
         try:
-            rc, out, err = ssh_vmctl(
-                "%s %s" % (action, vm), timeout=ACTION_TIMEOUTS[action])
+            # One retry when SSH itself never got in (banner/kex reset
+            # under load): start/stop/suspend are idempotent, and a
+            # start that secretly landed reports "already running".
+            rc, out, err = 255, "", ""
+            for attempt in range(2):
+                started = time.time()
+                rc, out, err = ssh_vmctl(
+                    "%s %s" % (action, vm), timeout=ACTION_TIMEOUTS[action])
+                if rc != 255 or time.time() - started > 30:
+                    break
+                time.sleep(2)
         except subprocess.TimeoutExpired:
             self.send_json({
                 "ok": False,
@@ -337,14 +422,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                          % (action, vm, ACTION_TIMEOUTS[action]),
             }, status=504)
             return
-        with _status_lock:
-            _status_cache["data"] = None  # force fresh status next poll
+        force_status_refresh()
         self.send_json({
             "ok": rc == 0,
             "vm": vm,
             "action": action,
             "output": out,
-            "error": err if rc != 0 else None,
+            "error": (err if rc not in (0, 255) else
+                      "PC is busy — control channel delayed, try again"
+                      if rc == 255 else None),
         }, status=200 if rc == 0 else 502)
 
     def handle_websocket(self, parsed):
