@@ -23,6 +23,10 @@ let busySince = 0;       // epoch ms when the current control action began
 let busyTimer = null;    // 1s ticker: elapsed progress, never a silent wait
 let lastError = "";      // sticky failure text until the next action
 let connectTimer = null; // 20s connect timeout: no silent black screen
+let statusInFlight = false; // polls must not overlap/out-of-order
+let statusStale = "";       // last check failed; keep last good state
+let wantReconnect = false;  // was connected, dropped (VM reboot?)
+let reconnectUntil = 0;
 
 function toast(msg, ms = 2600) {
   const el = $("toast");
@@ -96,7 +100,7 @@ function render() {
   } else {
     prog.classList.add("hidden");
   }
-  detail.textContent = lastError ? "⚠ " + lastError
+  detail.textContent = statusStale ? statusStale : lastError ? "⚠ " + lastError
     : status && status.error
     ? status.error
     : (s && (s.ssdPresent === false || s.vmxExists === false) && !s.running
@@ -133,13 +137,35 @@ function render() {
 }
 
 async function pollStatus() {
+  if (statusInFlight) return;
+  statusInFlight = true;
   try {
-    const res = await fetch("/api/status", { cache: "no-store" });
-    status = await res.json();
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), 12000);
+    const res = await fetch("/api/status", { cache: "no-store", signal: ctl.signal });
+    clearTimeout(to);
+    const data = await res.json();
+    // A failed/partial check must not erase a known-good running VM
+    // (Andrew Dec 30: status jumped Running -> Stopped/Check failed
+    // around a reboot/focus return and kicked him to the panel).
+    if (data && data.vms && Object.keys(data.vms).length) {
+      status = data; statusStale = data.error ? "rechecking…" : "";
+    } else if (!status) {
+      status = { vms: {}, error: "Status check failed — retrying…" };
+    } else statusStale = "status check hiccup — showing last known, retrying…";
   } catch (e) {
-    status = { vms: {}, error: "Status check failed: " + e.message };
-  }
+    if (!status) status = { vms: {}, error: "Status check failed — retrying…" };
+    else statusStale = "status check hiccup — showing last known, retrying…";
+  } finally { statusInFlight = false; }
   render();
+  const s = vmStatus();
+  if (wantReconnect && !live && s && s.vncListening) {
+    wantReconnect = false; connect();
+  } else if (wantReconnect && Date.now() > reconnectUntil) {
+    wantReconnect = false;
+    lastError = "VM display did not come back within 2 minutes — tap Connect to retry.";
+    render();
+  }
 }
 
 async function control(action) {
@@ -264,7 +290,16 @@ async function connect() {
     sessionState = "off";
     unlockOrientation();
     overlay(null);
-    if (!clean) toast("⚠ Connection dropped — tap Connect to retry", 4500);
+    if (!clean) {
+      // VM reboot (install restarts) drops VNC; reconnect by itself
+      // when display returns instead of dumping to panel.
+      wantReconnect = true; reconnectUntil = Date.now() + 120000;
+      toast("Connection dropped — VM may be restarting, reconnecting when display returns…", 6000);
+      const iv = setInterval(() => {
+        if (!wantReconnect || live) { clearInterval(iv); return; }
+        pollStatus();
+      }, 3000);
+    }
     render();
     pollStatus();
   });
@@ -275,6 +310,7 @@ async function connect() {
 }
 
 function disconnect(notify = true) {
+  wantReconnect = false;
   live = false;
   sessionState = "off";
   unlockOrientation();
@@ -412,5 +448,5 @@ function refreshOnReturn() {
     rfb.requestFramebufferUpdate(false);
   }
 }
-window.addEventListener("focus", refreshOnReturn);
+window.addEventListener("focus", () => { refreshOnReturn(); pollStatus(); });
 document.addEventListener("visibilitychange", refreshOnReturn);

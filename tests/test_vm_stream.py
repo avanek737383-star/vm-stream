@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.7")
+        self.assertEqual(server.VERSION, "1.0.8")
 
 
 class ProgressTest(unittest.TestCase):

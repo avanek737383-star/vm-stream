@@ -101,16 +101,26 @@ def get_status():
                 "vmxExists": bool(entry.get("vmxExists", True)),
                 "ssdPresent": bool(entry.get("ssdPresent", True)),
             }
-    except Exception as exc:  # SSH down: fall back to VNC reachability, say so
-        data["error"] = "PC control channel: %s" % exc
-        for key, meta in VMS.items():
-            reachable = vnc_reachable(meta["vnc_port"])
-            data["vms"][key] = {
-                "name": meta["name"],
-                "label": meta["label"],
-                "running": reachable,
-                "vncListening": reachable,
-            }
+    except Exception as exc:  # SSH down: keep last good, VNC can upgrade
+        with _status_lock:
+            last = _status_cache["data"]
+        if last and last.get("vms"):
+            data = json.loads(json.dumps(last))
+            data["error"] = "PC control channel hiccup — showing last known status"
+            for key, meta in VMS.items():
+                if vnc_reachable(meta["vnc_port"]):
+                    data["vms"][key]["running"] = True
+                    data["vms"][key]["vncListening"] = True
+        else:
+            data["error"] = "PC control channel: %s" % exc
+            for key, meta in VMS.items():
+                reachable = vnc_reachable(meta["vnc_port"])
+                data["vms"][key] = {
+                    "name": meta["name"],
+                    "label": meta["label"],
+                    "running": reachable,
+                    "vncListening": reachable,
+                }
     with _status_lock:
         _status_cache["at"] = now
         _status_cache["data"] = data
