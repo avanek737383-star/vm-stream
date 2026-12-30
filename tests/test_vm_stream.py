@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.11")
+        self.assertEqual(server.VERSION, "1.0.12")
 
 
 class ProgressTest(unittest.TestCase):
@@ -239,7 +239,7 @@ class MutualExclusionTest(unittest.TestCase):
         calls = []
         def fake(path, payload=None, timeout=10):
             calls.append(path)
-            if path == "/status":
+            if path == "/android-state":
                 return {"running": "android/android16",
                         "android_health": {"state": "running"}}
             return {"ok": True}
@@ -250,7 +250,7 @@ class MutualExclusionTest(unittest.TestCase):
         finally:
             server._agent_json = orig
         self.assertTrue(ok)
-        self.assertEqual(calls, ["/status", "/stop"])
+        self.assertEqual(calls, ["/android-state", "/stop"])
         src = open(os.path.join(os.path.dirname(__file__), "..",
                                 "server.py"), encoding="utf-8").read()
         self.assertIn('action == "start"', src)

@@ -9,6 +9,10 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.0.12 (Dec 30 2026): claim uses agent /android-state
+  lightweight probe (one tasklist check) instead of full /status,
+  which timed out scanning GPU/Steam/displays under load.
+
 - v1.0.11 (Dec 30 2026): claim check survives MagicDNS loss. The
   cloud agent auto-starts on FREEHPGAMER boot (CloudGamingAgent
   task; no VM/Android starts with it), but the NUC resolv.conf lost

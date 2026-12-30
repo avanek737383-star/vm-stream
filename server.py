@@ -102,11 +102,19 @@ def claim_pc():
     living. Fails closed so emulator + VM never stack and wedge
     FREEHPGAMER. Returns (ok, detail)."""
     try:
-        status = _agent_json("/status", timeout=10)
+        # Lightweight probe first: full /status scans GPU/Steam/
+        # displays and timed out under load (Andrew Dec 30).
+        try:
+            status = _agent_json("/android-state", timeout=15)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            status = _agent_json("/status", timeout=30)
     except Exception as exc:
         return False, f"could not check Android ({exc})"
     health = status.get("android_health") or {}
-    if not status.get("running") and health.get("state") != "running":
+    if (not status.get("running") and not status.get("qemu_running")
+            and health.get("state") != "running"):
         return True, "Android already stopped"
     try:
         result = _agent_json("/stop", {}, timeout=90)
