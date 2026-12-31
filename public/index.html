@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>VM Stream</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🖥️</text></svg>">
-<link rel="stylesheet" href="style.css?v=1.2.1">
+<link rel="stylesheet" href="style.css?v=1.3.0">
 </head>
 <body>
 <main id="stage">
@@ -42,6 +42,8 @@
 
     <section id="screen-wrap" class="screen-wrap hidden">
       <div id="screen"></div>
+      <div id="gesture-layer" aria-hidden="true"></div>
+      <div id="cursor-ring" class="hidden" aria-hidden="true"></div>
       <div id="screen-overlay" class="screen-overlay hidden"><span id="overlay-text">Connecting…</span></div>
     </section>
 
@@ -68,6 +70,9 @@
 <aside id="toolbar" class="rail" aria-label="VM controls">
   <button id="btn-keyboard" class="rail-btn" title="Keyboard" aria-label="Keyboard">
     <span class="sym">⌨</span><span class="lbl">Keys</span></button>
+  <button id="btn-input-mode" class="rail-btn" title="Input mode: trackpad or touch"
+    aria-label="Input mode" aria-pressed="true">
+    <span class="sym" id="input-mode-sym">🖱</span><span class="lbl" id="input-mode-lbl">Pad</span></button>
   <button id="btn-fullscreen" class="rail-btn" title="Fullscreen" aria-label="Fullscreen">
     <span class="sym">⛶</span><span class="lbl">Full</span></button>
   <button id="btn-esc" class="rail-btn" title="Escape" aria-label="Escape">
@@ -99,6 +104,6 @@
   spellcheck="false" aria-hidden="true" tabindex="-1"></textarea>
 <div id="toast" class="toast hidden" role="status"></div>
 
-<script type="module" src="app.js?v=1.2.1"></script>
+<script type="module" src="app.js?v=1.3.0"></script>
 </body>
 </html>

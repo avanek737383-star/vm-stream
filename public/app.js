@@ -120,8 +120,7 @@ function render() {
     const { pct, stage } = loadProgress(secs);
     $("progress-bar").style.width = pct + "%";
     $("progress-text").textContent =
-      busyAction + "… " + stage + " · " + pct + "% · " + secs +
-      "s (usually under 30s, gives up at 180s)";
+      busyAction + "… " + stage + " · " + pct + "% · " + secs + "s";
   } else {
     prog.classList.add("hidden");
   }
@@ -407,6 +406,7 @@ async function connect() {
 }
 
 function disconnect(notify = true) {
+  if (typeof setEdgeMode === "function" && edgeMode) setEdgeMode(false);
   if (typeof audioStop === "function") audioStop(audioWant);
   wantReconnect = false;
   wantAutoConnect = false;
@@ -486,6 +486,10 @@ $("btn-keyboard").addEventListener("click", () => {
   toast("Keyboard up — typing goes to the VM");
 });
 $("btn-fullscreen").addEventListener("click", async () => {
+  setEdgeMode(!edgeMode);
+  toast(edgeMode
+    ? "Edge-to-edge: nav floats over the desktop — tap Full again to bring it back"
+    : "Edge-to-edge off — nav bar back", 3600);
   // Fullscreen the whole page, not just the screen, so the rail
   // stays on the right; then ask for the landscape lock (only
   // honored inside fullscreen on Android Chrome).
@@ -502,9 +506,8 @@ $("btn-fullscreen").addEventListener("click", async () => {
       await tryLockLandscape();
     }
   } catch (e) {
-    // iPhone Safari has no element fullscreen; the rotated stage
-    // already gives a full-size landscape desktop there.
-    toast("Fullscreen isn't available here — the desktop is already full-size landscape");
+    // iPhone Safari has no element fullscreen; edge mode above is
+    // the reclaim there (Aero floats its nav, rail floats here).
   }
   rescaleSoon();
 });
@@ -867,3 +870,317 @@ function refreshOnReturn() {
 }
 window.addEventListener("focus", () => { refreshOnReturn(); pollStatus(); });
 document.addEventListener("visibilitychange", refreshOnReturn);
+
+// --- Input modes: Touch vs Trackpad + pinch zoom (Andrew Dec 31, 2026) ---
+// Touch = finger is the mouse (noVNC gestures, drag windows directly).
+// Trackpad = Chrome Remote Desktop style: finger pans a visible cursor,
+// tap clicks at the cursor, two-finger tap right-clicks, two-finger
+// slide scrolls, pinch zooms and the display pans under the cursor so
+// it never leaves the screen. Mode persists; trackpad is the phone
+// default because the cursor stays visible while panning.
+const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+let inputMode = localStorage.getItem("vmInputMode") ||
+  (coarsePointer ? "trackpad" : "touch");
+const view = { zoom: 1, panX: 0, panY: 0 }; // stage-px pan, canvas transform
+const cursor = { x: 512, y: 384 };          // guest coords
+let cursorKnown = false;
+
+function fbSize() {
+  const cv = document.querySelector("#screen canvas");
+  return cv && cv.width ? { w: cv.width, h: cv.height } : { w: 1024, h: 768 };
+}
+function stageSize() {
+  const el = $("screen-wrap");
+  return { w: el.clientWidth || 1, h: el.clientHeight || 1 };
+}
+// Canvas CSS box (unzoomed): autoscale fit, centered in the stage.
+function canvasBox() {
+  const fb = fbSize(), st = stageSize();
+  const scale = Math.min(st.w / fb.w, st.h / fb.h);
+  const w = fb.w * scale, h = fb.h * scale;
+  return { x: (st.w - w) / 2, y: (st.h - h) / 2, w, h, scale };
+}
+function applyView() {
+  const cv = document.querySelector("#screen canvas");
+  if (cv) {
+    cv.style.transform =
+      "translate(" + view.panX + "px," + view.panY + "px) scale(" +
+      view.zoom + ")";
+  }
+  placeCursorRing();
+}
+function clampPan() {
+  const st = stageSize(), box = canvasBox();
+  const maxX = Math.max(0, (box.w * view.zoom - st.w) / 2 + 24);
+  const maxY = Math.max(0, (box.h * view.zoom - st.h) / 2 + 24);
+  view.panX = Math.min(maxX, Math.max(-maxX, view.panX));
+  view.panY = Math.min(maxY, Math.max(-maxY, view.panY));
+  if (view.zoom <= 1.01) { view.zoom = 1; view.panX = 0; view.panY = 0; }
+}
+// Guest point -> stage px (with zoom/pan applied).
+function guestToStage(gx, gy) {
+  const box = canvasBox(), st = stageSize();
+  const cx = box.x + gx * box.scale, cy = box.y + gy * box.scale;
+  return {
+    x: st.w / 2 + (cx - st.w / 2) * view.zoom + view.panX,
+    y: st.h / 2 + (cy - st.h / 2) * view.zoom + view.panY,
+  };
+}
+function placeCursorRing() {
+  const ring = $("cursor-ring");
+  const show = inputMode === "trackpad" && live &&
+    sessionState === "connected" && cursorKnown;
+  ring.classList.toggle("hidden", !show);
+  if (!show) return;
+  const p = guestToStage(cursor.x, cursor.y);
+  ring.style.left = p.x + "px";
+  ring.style.top = p.y + "px";
+}
+// Keep the cursor on screen: pan the display under it (CRD behavior).
+function panToCursor() {
+  if (view.zoom <= 1.01) return;
+  const st = stageSize(), margin = 36;
+  let p = guestToStage(cursor.x, cursor.y);
+  if (p.x < margin) view.panX += margin - p.x;
+  if (p.x > st.w - margin) view.panX -= p.x - (st.w - margin);
+  p = guestToStage(cursor.x, cursor.y);
+  if (p.y < margin) view.panY += margin - p.y;
+  if (p.y > st.h - margin) view.panY -= p.y - (st.h - margin);
+  clampPan();
+}
+function sendMouse(mask) {
+  if (!rfb || sessionState !== "connected") return;
+  const fb = fbSize();
+  cursor.x = Math.min(fb.w - 1, Math.max(0, cursor.x));
+  cursor.y = Math.min(fb.h - 1, Math.max(0, cursor.y));
+  cursorKnown = true;
+  // _sendMouse takes canvas CSS coords and divides by display scale;
+  // canvas CSS coord = guest * scale (viewport is the full desktop).
+  const box = canvasBox();
+  rfb._sendMouse(cursor.x * box.scale, cursor.y * box.scale, mask);
+  placeCursorRing();
+}
+function clickAt(mask) {
+  sendMouse(mask);
+  setTimeout(() => sendMouse(0), 45);
+}
+function setInputMode(mode, announce = true) {
+  inputMode = mode;
+  localStorage.setItem("vmInputMode", mode);
+  document.body.classList.toggle("trackpad", mode === "trackpad");
+  $("input-mode-sym").textContent = mode === "trackpad" ? "🖱" : "👆";
+  $("input-mode-lbl").textContent = mode === "trackpad" ? "Pad" : "Touch";
+  $("btn-input-mode").setAttribute("aria-pressed",
+    mode === "trackpad" ? "true" : "false");
+  if (mode === "touch") { view.zoom = 1; view.panX = 0; view.panY = 0; }
+  applyView();
+  if (announce) {
+    toast(mode === "trackpad"
+      ? "Trackpad: pan the cursor, tap to click, two-finger tap = right-click, pinch zooms"
+      : "Touch: finger is the mouse — tap and drag windows directly", 4200);
+  }
+}
+$("btn-input-mode").addEventListener("click", () =>
+  setInputMode(inputMode === "trackpad" ? "touch" : "trackpad"));
+
+// Screen-space finger delta -> stage-space delta. In portrait the
+// stage is CSS-rotated 90deg, so stage +x points down the phone
+// screen and stage +y points left; landscape is identity.
+function fingerToStage(dx, dy) {
+  const portrait = window.matchMedia("(orientation: portrait)").matches;
+  return portrait ? { x: dy, y: -dx } : { x: dx, y: dy };
+}
+
+const gestureLayer = $("gesture-layer");
+const pointers = new Map();
+let gesture = null;
+gestureLayer.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse") return; // desktop mouse: noVNC direct
+  gestureLayer.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const now = Date.now();
+  if (pointers.size === 1) {
+    const doubleTap = gesture && gesture.lastTapAt &&
+      now - gesture.lastTapAt < 320;
+    gesture = { kind: "one", startX: e.clientX, startY: e.clientY,
+      lastX: e.clientX, lastY: e.clientY, startAt: now, moved: 0,
+      dragging: false, doubleTap, lastTapAt: gesture ? gesture.lastTapAt : 0,
+      longTimer: setTimeout(() => {
+        if (gesture && gesture.kind === "one" && gesture.moved < 8 &&
+            !gesture.dragging) {
+          gesture.longPressed = true;
+          clickAt(4); // long press = right-click
+          if (navigator.vibrate) navigator.vibrate(12);
+        }
+      }, 520) };
+    if (doubleTap) {
+      // Second tap held = drag: button goes down now, moves drag,
+      // release drops. A quick second tap is a double-click (below).
+      gesture.dragTimer = setTimeout(() => {
+        if (gesture && gesture.kind === "one" && pointers.size === 1) {
+          gesture.dragging = true;
+          sendMouse(1);
+        }
+      }, 180);
+    }
+  } else if (pointers.size === 2) {
+    if (gesture) { clearTimeout(gesture.longTimer); clearTimeout(gesture.dragTimer); }
+    if (gesture && gesture.dragging) sendMouse(0);
+    const pts = [...pointers.values()];
+    gesture = { kind: "two", startAt: now, moved: 0,
+      startDist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+      startZoom: view.zoom,
+      midX: (pts[0].x + pts[1].x) / 2, midY: (pts[0].y + pts[1].y) / 2,
+      scrollAcc: 0, pinched: false,
+      lastTapAt: gesture ? gesture.lastTapAt : 0 };
+  }
+  e.preventDefault();
+});
+gestureLayer.addEventListener("pointermove", (e) => {
+  if (!pointers.has(e.pointerId) || !gesture) return;
+  const prev = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (gesture.kind === "one" && pointers.size === 1) {
+    const dx = e.clientX - gesture.lastX, dy = e.clientY - gesture.lastY;
+    gesture.lastX = e.clientX; gesture.lastY = e.clientY;
+    gesture.moved += Math.abs(dx) + Math.abs(dy);
+    if (gesture.moved > 8) clearTimeout(gesture.longTimer);
+    if (gesture.dragging || gesture.moved > 3) {
+      const sd = fingerToStage(dx, dy);
+      const box = canvasBox();
+      // Slight acceleration like CRD; divided by zoom so the cursor
+      // tracks the finger on screen at any zoom level.
+      const gain = 1.35 / (box.scale * view.zoom);
+      cursor.x += sd.x * gain;
+      cursor.y += sd.y * gain;
+      panToCursor();
+      sendMouse(gesture.dragging ? 1 : 0);
+      applyView();
+    }
+  } else if (gesture.kind === "two" && pointers.size === 2) {
+    const pts = [...pointers.values()];
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    const midX = (pts[0].x + pts[1].x) / 2, midY = (pts[0].y + pts[1].y) / 2;
+    const dMidX = midX - gesture.midX, dMidY = midY - gesture.midY;
+    gesture.midX = midX; gesture.midY = midY;
+    gesture.moved += Math.abs(dMidX) + Math.abs(dMidY);
+    const ratio = dist / Math.max(1, gesture.startDist);
+    if (Math.abs(ratio - 1) > 0.06 || gesture.pinched) {
+      gesture.pinched = true;
+      view.zoom = Math.min(3.5, Math.max(1, gesture.startZoom * ratio));
+      const sd = fingerToStage(dMidX, dMidY);
+      view.panX += sd.x; view.panY += sd.y;
+      clampPan();
+      applyView();
+    } else {
+      // Two-finger slide = scroll wheel at the cursor.
+      const sd = fingerToStage(dMidX, dMidY);
+      gesture.scrollAcc += sd.y;
+      while (gesture.scrollAcc > 26) {
+        gesture.scrollAcc -= 26; clickAt(16); // wheel down
+      }
+      while (gesture.scrollAcc < -26) {
+        gesture.scrollAcc += 26; clickAt(8); // wheel up
+      }
+    }
+  }
+  e.preventDefault();
+});
+function endPointer(e) {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  if (!gesture) return;
+  const now = Date.now();
+  if (gesture.kind === "one" && pointers.size === 0) {
+    clearTimeout(gesture.longTimer);
+    clearTimeout(gesture.dragTimer);
+    if (gesture.dragging) {
+      sendMouse(0);
+      gesture.lastTapAt = 0;
+    } else if (!gesture.longPressed && gesture.moved < 10 &&
+               now - gesture.startAt < 350) {
+      if (gesture.doubleTap) {
+        clickAt(1);
+        setTimeout(() => clickAt(1), 90); // double-click
+        gesture.lastTapAt = 0;
+      } else {
+        clickAt(1);
+        gesture.lastTapAt = now;
+      }
+    } else {
+      gesture.lastTapAt = 0;
+    }
+    const keep = gesture.lastTapAt;
+    gesture = keep ? { lastTapAt: keep } : null;
+  } else if (gesture.kind === "two" && pointers.size < 2) {
+    if (!gesture.pinched && gesture.moved < 12 &&
+        now - gesture.startAt < 350) {
+      clickAt(4); // two-finger tap = right-click
+    }
+    if (pointers.size === 0) gesture = null;
+    else gesture = { kind: "dead", lastTapAt: 0 }; // lift last finger cleanly
+  } else if (pointers.size === 0) {
+    gesture = null;
+  }
+}
+gestureLayer.addEventListener("pointerup", endPointer);
+gestureLayer.addEventListener("pointercancel", endPointer);
+gestureLayer.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// Touch mode still gets pinch zoom: intercept only two-finger touch
+// on the screen, single finger falls through to noVNC untouched.
+let touchPinch = null;
+$("screen-wrap").addEventListener("touchstart", (e) => {
+  if (inputMode !== "touch" || e.touches.length !== 2) return;
+  const [a, b] = e.touches;
+  touchPinch = { dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+    zoom: view.zoom };
+}, { passive: true });
+$("screen-wrap").addEventListener("touchmove", (e) => {
+  if (inputMode !== "touch" || !touchPinch || e.touches.length !== 2) return;
+  const [a, b] = e.touches;
+  const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  view.zoom = Math.min(3.5, Math.max(1, touchPinch.zoom * dist / touchPinch.dist));
+  clampPan();
+  applyView();
+}, { passive: true });
+$("screen-wrap").addEventListener("touchend", () => { touchPinch = null; });
+
+// --- Viewer heartbeat + guest keep-awake (Andrew Dec 31, 2026) ---
+// The guest screen turned off after 1-2 min away even though the
+// session was open: Windows' own display-sleep timer, which no
+// viewer input was resetting. While connected, F15 (a key nothing
+// uses) every 40s resets the guest idle timer; the heartbeat tells
+// the server a viewer is truly here so idle-unload only counts
+// true disconnect / no viewer.
+setInterval(() => {
+  if (!live || sessionState !== "connected") return;
+  fetch("/api/heartbeat", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ vm: currentVm }) }).catch(() => {});
+  if (rfb && !document.hidden) rfb.sendKey(0xffcc, "F15");
+}, 40000);
+
+// --- Edge-to-edge fullscreen (Andrew Dec 31, 2026) ---
+// iPhone Safari has no element fullscreen, so Aero's nav bar kept
+// eating screen. Full now also asks Aero (parent) to float its
+// Recents/Home as a translucent overlay and give the app every
+// pixel; the VM rail floats over the desktop the same way.
+let edgeMode = false;
+function setEdgeMode(on) {
+  edgeMode = on;
+  document.body.classList.toggle("edge", on);
+  try {
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: "aero-edge", on }, "*");
+    }
+  } catch (e) { /* standalone page: rail overlay still applies */ }
+  rescaleSoon();
+}
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "aero-edge-exit" && edgeMode) {
+    setEdgeMode(false);
+    toast("Edge-to-edge off — nav bar back");
+  }
+});
+setInputMode(inputMode, false);

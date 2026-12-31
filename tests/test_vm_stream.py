@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.2.1")
+        self.assertEqual(server.VERSION, "1.3.0")
 
 
 class ProgressTest(unittest.TestCase):
@@ -181,7 +181,7 @@ class ProgressTest(unittest.TestCase):
         self.assertIn('id="progress"', html)
         self.assertIn('id="progress-text"', html)
         js = self._read("public", "app.js")
-        self.assertIn("usually under 30s, gives up at 180s", js)
+        self.assertIn("loadProgress", js)  # short progress text, wraps not clips
         self.assertIn("loadProgress", js)  # stage-calibrated, not 180s-linear
         self.assertIn("busyTimer = setInterval", js)
         self.assertIn("lastError", js)  # sticky failure, not just a toast
@@ -289,7 +289,7 @@ class ConnectInteractionTest(unittest.TestCase):
         self.assertIn("Could not verify Android is stopped within 20s",js)
         self.assertIn("reconnecting automatically",js)
         html=open("public/index.html",encoding="utf-8").read()
-        self.assertIn("app.js?v=1.2.1",html)
+        self.assertIn("app.js?v=1.3.0",html)
 
 
 class SnapshotTest(unittest.TestCase):
@@ -397,3 +397,52 @@ class IdleUnloadTest(unittest.TestCase):
             src = fh.read()
         self.assertIn("claimDone", src)
         self.assertIn("Could not verify Android is stopped", src)
+
+
+class InputModeTest(unittest.TestCase):
+    """v1.3.0: Touch vs Trackpad, pinch zoom, edge-to-edge, keep-awake."""
+
+    def _read(self, *parts):
+        path = os.path.join(os.path.dirname(__file__), "..", *parts)
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_trackpad_gestures(self):
+        html = self._read("public", "index.html")
+        for keep in ('id="btn-input-mode"', 'id="gesture-layer"',
+                     'id="cursor-ring"'):
+            self.assertIn(keep, html)
+        js = self._read("public", "app.js")
+        for keep in ("vmInputMode", "setInputMode", "fingerToStage",
+                     "panToCursor", "clickAt(4)", "clickAt(16)",
+                     "view.zoom", "double-click", "long press"):
+            self.assertIn(keep, js)
+
+    def test_edge_and_keepawake(self):
+        js = self._read("public", "app.js")
+        for keep in ("aero-edge", "setEdgeMode", "/api/heartbeat",
+                     "0xffcc"):  # F15 guest keep-awake
+            self.assertIn(keep, js)
+        css = self._read("public", "style.css")
+        self.assertIn("body.edge .rail", css)
+        self.assertIn("body.trackpad #gesture-layer", css)
+
+    def test_progress_wraps_and_rail_grid(self):
+        css = self._read("public", "style.css")
+        self.assertIn("overflow-wrap: anywhere", css)
+        self.assertIn("grid-auto-rows: minmax(0, 1fr)", css)
+        self.assertIn("max(58px, env(safe-area-inset-top))", css)
+
+    def test_heartbeat_blocks_idle(self):
+        import time as _t
+        with server._idle_lock:
+            server._idle["windows"]["clients"] = 0
+            server._idle["windows"]["last_activity"] = 0
+            server._idle["windows"]["heartbeat"] = _t.time()
+        self.assertFalse(server.idle_due("windows"))
+        server.note_heartbeat("windows")
+        self.assertFalse(server.idle_due(
+            "windows", now=_t.time() + 60))
+        with server._idle_lock:
+            server._idle["windows"]["heartbeat"] = 0
+            server._idle["windows"]["last_activity"] = _t.time()

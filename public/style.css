@@ -82,7 +82,7 @@ body.live .panel { display: none; }
 .pill.busy { background: var(--warn); color: #fff; }
 .status-detail { color: var(--muted); font-size: 12.5px; }
 .progress {
-  position: relative; flex: 0 0 auto; height: 26px; overflow: hidden;
+  position: relative; flex: 0 0 auto; min-height: 30px; overflow: hidden;
   border: 1px solid var(--border); border-radius: 999px; background: var(--bg);
 }
 .progress.hidden { display: none; }
@@ -93,7 +93,9 @@ body.live .panel { display: none; }
 }
 #progress-text {
   position: relative; display: flex; align-items: center; justify-content: center;
-  height: 100%; font-size: 12.5px; font-weight: 700; color: var(--text);
+  min-height: 30px; padding: 4px 12px; box-sizing: border-box;
+  font-size: 12.5px; font-weight: 700; color: var(--text);
+  text-align: center; line-height: 1.3; overflow-wrap: anywhere;
   text-shadow: 0 1px 2px var(--surface);
 }
 .screen-placeholder {
@@ -191,15 +193,17 @@ body.live .panel { display: none; }
 .rail {
   flex: 0 0 auto;
   width: calc(var(--rail) + env(safe-area-inset-right));
-  padding: max(6px, env(safe-area-inset-top))
+  /* Top reserve: Aero's Awake sun floats over the top-right corner;
+     without it the sun sat on the Keys tile (Andrew Dec 31, 2026). */
+  padding: max(58px, env(safe-area-inset-top))
            calc(5px + env(safe-area-inset-right))
            max(6px, env(safe-area-inset-bottom)) 5px;
-  display: flex; flex-direction: column; gap: 5px;
+  display: grid; grid-auto-rows: minmax(0, 1fr); gap: 5px;
   background: var(--surface); border-left: 1px solid var(--border);
 }
 body.live .rail { background: #14141d; border-left-color: #2e2e42; }
 .rail-btn {
-  flex: 1 1 0; min-height: 0; width: 100%;
+  min-height: 0; min-width: 0; width: 100%; overflow: hidden;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 1px; padding: 2px 0;
   border: 1px solid var(--border); border-radius: 11px;
@@ -215,8 +219,9 @@ body.live .rail-btn { background: #1e1e2c; border-color: #34344c; color: #f2f2f8
 .rail-btn .sym { font-size: 19px; line-height: 1.1; font-weight: 700; }
 .rail-btn .lbl { font-size: 9px; line-height: 1; font-weight: 700; letter-spacing: .02em; opacity: .75; }
 @media (max-height: 430px) {
-  .rail-btn .lbl { display: none; } /* short landscape: symbols only */
-  .rail-btn .sym { font-size: 17px; }
+  .rail-btn .lbl { font-size: 8px; }
+  .rail-btn .sym { font-size: 15px; line-height: 1; }
+  .rail { gap: 3px; padding-top: max(46px, env(safe-area-inset-top)); }
 }
 
 .hidden { display: none !important; }
@@ -267,7 +272,9 @@ body.live .rail-btn { background: #1e1e2c; border-color: #34344c; color: #f2f2f8
 }
 #dialog-progress-text {
   position: relative; display: flex; align-items: center; justify-content: center;
-  height: 100%; font-size: 12.5px; font-weight: 700;
+  min-height: 30px; padding: 4px 12px; box-sizing: border-box;
+  text-align: center; line-height: 1.3; overflow-wrap: anywhere;
+  font-size: 12.5px; font-weight: 700;
   text-shadow: 0 1px 2px var(--surface);
 }
 .restore-menu {
@@ -296,12 +303,45 @@ body.live .rail-btn { background: #1e1e2c; border-color: #34344c; color: #f2f2f8
 /* VM sound (Andrew Dec 30, 2026): mute tile + volume slider in the
    rail. Slider is vertical so it fits the 54px rail; Aero-only --
    it never touches FREEHPGAMER or RDP audio routing. */
-.rail-audio { flex: 1.6 1 0; min-height: 0; display: flex;
-  flex-direction: column; align-items: center; gap: 4px; }
-.rail-audio .rail-btn { flex: 1 1 auto; width: 100%; }
+.rail-audio { min-height: 0; min-width: 0; overflow: hidden; display: flex;
+  flex-direction: column; align-items: center; gap: 3px; }
+.rail-audio .rail-btn { flex: 1 1 0; width: 100%; }
 .rail-audio .rail-btn[aria-pressed="true"] {
   border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
 #audio-volume { writing-mode: vertical-lr; direction: rtl;
-  width: 22px; height: 54px; margin: 0; accent-color: var(--accent-a);
-  cursor: pointer; }
-@media (max-height: 430px) { #audio-volume { height: 34px; } }
+  width: 22px; flex: 1 1 0; min-height: 18px; height: auto; margin: 0;
+  accent-color: var(--accent-a); cursor: pointer; }
+
+/* Trackpad mode + pinch zoom (Andrew Dec 31, 2026): gesture layer
+   sits over the canvas only while trackpad mode is on (touch mode
+   keeps noVNC's own gestures); cursor ring shows where the guest
+   mouse is even when the guest cursor lags. */
+#gesture-layer {
+  position: absolute; inset: 0; z-index: 3; display: none;
+  touch-action: none;
+}
+body.trackpad #gesture-layer { display: block; }
+#cursor-ring {
+  position: absolute; z-index: 4; width: 22px; height: 22px;
+  margin: -11px 0 0 -11px; border: 2px solid rgba(255,255,255,.95);
+  border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(0,0,0,.65),
+    0 2px 8px rgba(0,0,0,.5); pointer-events: none;
+}
+#cursor-ring::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 4px; height: 4px; margin: -2px 0 0 -2px;
+  border-radius: 50%; background: #fff;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.65);
+}
+#screen canvas { transform-origin: center center; }
+
+/* Edge-to-edge (Andrew Dec 31, 2026): stage takes every pixel,
+   rail floats translucent over the desktop's right edge. */
+body.edge #stage { padding: 0; }
+body.edge .rail {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 30;
+  background: rgba(16,16,24,.72); border-left-color: rgba(255,255,255,.18);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+body.edge .rail-btn { background: rgba(30,30,44,.72); color: #f2f2f8;
+  border-color: rgba(255,255,255,.22); }

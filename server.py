@@ -172,11 +172,22 @@ STATUS_SSH_RETRY = (20.0, 45.0, 90.0, 180.0)  # backoff while it is not
 # start counts as activity, so a VM left running with nobody watching
 # suspends one idle window after this service (re)starts.
 _idle_lock = threading.Lock()
-_idle = {k: {"clients": 0, "last_activity": time.time()} for k in VMS}
+_idle = {k: {"clients": 0, "last_activity": time.time(),
+             "heartbeat": 0.0} for k in VMS}
 
 
 def note_activity(vm):
     with _idle_lock:
+        _idle[vm]["last_activity"] = time.time()
+
+
+def note_heartbeat(vm):
+    """A viewer page is open with a live session (Andrew Dec 31, 2026:
+    the VM slept after 1-2 min away despite the awake period). The
+    idle timer counts only true disconnect / no viewer: while any
+    page heartbeats, the VM stays up regardless of input silence."""
+    with _idle_lock:
+        _idle[vm]["heartbeat"] = time.time()
         _idle[vm]["last_activity"] = time.time()
 
 
@@ -198,6 +209,7 @@ def idle_due(vm, now=None):
     with _idle_lock:
         st = dict(_idle[vm])
     return (st["clients"] == 0
+            and now - st.get("heartbeat", 0.0) >= IDLE_SUSPEND_SECONDS
             and now - st["last_activity"] >= IDLE_SUSPEND_SECONDS)
 
 
@@ -451,6 +463,7 @@ def bridge_websocket(client, vm_key):
             pass
     send_lock = threading.Lock()
     closed = threading.Event()
+    last_rx = [time.time()]  # any frame (pong counts) proves viewer alive
 
     def send_ws(payload, opcode=0x2):
         with send_lock:
@@ -474,11 +487,32 @@ def bridge_websocket(client, vm_key):
 
     thread = threading.Thread(target=tcp_to_ws, daemon=True)
     thread.start()
+
+    def ping_loop():
+        # Browsers auto-pong. A phone that walked away / got killed
+        # leaves a half-open socket that would otherwise count as a
+        # viewer forever and block idle-unload; a live-but-quiet
+        # viewer keeps ponging, so it is never cut (Dec 31, 2026).
+        while not closed.wait(20):
+            if time.time() - last_rx[0] > 50:
+                closed.set()
+                try:
+                    client.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                return
+            try:
+                send_ws(b"vm-stream", opcode=0x9)
+            except OSError:
+                return
+
+    threading.Thread(target=ping_loop, daemon=True).start()
     buf = b""
     fragments = bytearray()
     try:
         while not closed.is_set():
             fin, opcode, payload, buf = ws_read_frame(client, buf)
+            last_rx[0] = time.time()
             if opcode == 0x8:  # close
                 try:
                     send_ws(b"", opcode=0x8)
@@ -545,6 +579,7 @@ def bridge_audio(client):
             pass
     send_lock = threading.Lock()
     closed = threading.Event()
+    last_rx = [time.time()]  # any frame (pong counts) proves viewer alive
 
     def send_ws(payload, opcode=0x2):
         with send_lock:
@@ -572,6 +607,26 @@ def bridge_audio(client):
 
     thread = threading.Thread(target=tcp_to_ws, daemon=True)
     thread.start()
+
+    def ping_loop():
+        # Browsers auto-pong. A phone that walked away / got killed
+        # leaves a half-open socket that would otherwise count as a
+        # viewer forever and block idle-unload; a live-but-quiet
+        # viewer keeps ponging, so it is never cut (Dec 31, 2026).
+        while not closed.wait(20):
+            if time.time() - last_rx[0] > 50:
+                closed.set()
+                try:
+                    client.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                return
+            try:
+                send_ws(b"vm-stream", opcode=0x9)
+            except OSError:
+                return
+
+    threading.Thread(target=ping_loop, daemon=True).start()
     buf = b""
     try:
         while not closed.is_set():
@@ -669,6 +724,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ok, detail = claim_pc()
             self.send_json({"ok": ok, "detail": detail},
                            status=200 if ok else 409)
+            return
+        if parsed.path == "/api/heartbeat":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                payload = json.loads(self.rfile.read(length) or b"{}")
+            except (ValueError, json.JSONDecodeError):
+                payload = {}
+            vm = payload.get("vm", "windows")
+            if vm in VMS:
+                note_heartbeat(vm)
+            self.send_json({"ok": True})
             return
         if parsed.path == "/api/snapshot":
             self._snapshot_post()

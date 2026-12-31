@@ -9,6 +9,23 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.3.0 (Dec 31 2026): Touch vs Trackpad input modes (rail Pad/Touch
+  tile, persisted; trackpad is the phone default). Trackpad is Chrome
+  Remote Desktop style: finger pans a ring cursor, tap clicks, double
+  tap double-clicks, double-tap-hold drags, two-finger tap / long
+  press right-clicks, two-finger slide scrolls, pinch zooms 1-3.5x
+  with the display panning under the cursor. Touch keeps noVNC
+  direct gestures plus pinch zoom. Edge-to-edge Full: Aero floats
+  its Recents/Home nav translucent over the app (postMessage
+  aero-edge; home-indicator space reclaimed) and the VM rail floats
+  over the desktop. Guest keep-awake while a viewer is connected
+  (F15 every 40s; Windows display-sleep was turning the screen off
+  after 1-2 min away) + viewer heartbeat so idle-unload counts only
+  true disconnect/no viewer; dead half-open sockets are pinged out.
+  Layout: progress text wraps instead of clipping, rail is a grid
+  (Sound slider no longer overlaps neighbours), rail reserves top
+  space for Aero's Awake sun, landscape labels stay visible.
+
 - v1.2.1 (Dec 30 2026): VMware Tools 13.1.5 installed in guest
   (checkToolsState=running after reboot); idle unload -- VM
   auto-suspends 5 minutes after last viewer disconnects so FAH
