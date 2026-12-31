@@ -9,6 +9,8 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.3.1 (Dec 31, 2026): short-landscape rail goes two columns
+  so tiles keep labels and the Sound slider is usable.
 - v1.3.0 (Dec 31 2026): Touch vs Trackpad input modes (rail Pad/Touch
   tile, persisted; trackpad is the phone default). Trackpad is Chrome
   Remote Desktop style: finger pans a ring cursor, tap clicks, double

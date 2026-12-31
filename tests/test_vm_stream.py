@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.3.0")
+        self.assertEqual(server.VERSION, "1.3.1")
 
 
 class ProgressTest(unittest.TestCase):
@@ -289,7 +289,7 @@ class ConnectInteractionTest(unittest.TestCase):
         self.assertIn("Could not verify Android is stopped within 20s",js)
         self.assertIn("reconnecting automatically",js)
         html=open("public/index.html",encoding="utf-8").read()
-        self.assertIn("app.js?v=1.3.0",html)
+        self.assertIn("app.js?v=1.3.1",html)
 
 
 class SnapshotTest(unittest.TestCase):
@@ -400,7 +400,7 @@ class IdleUnloadTest(unittest.TestCase):
 
 
 class InputModeTest(unittest.TestCase):
-    """v1.3.0: Touch vs Trackpad, pinch zoom, edge-to-edge, keep-awake."""
+    """v1.3.1: Touch vs Trackpad, pinch zoom, edge-to-edge, keep-awake."""
 
     def _read(self, *parts):
         path = os.path.join(os.path.dirname(__file__), "..", *parts)

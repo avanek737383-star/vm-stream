@@ -345,3 +345,14 @@ body.edge .rail {
 }
 body.edge .rail-btn { background: rgba(30,30,44,.72); color: #f2f2f8;
   border-color: rgba(255,255,255,.22); }
+/* Short landscape rail: two columns so every tile keeps its label
+   and the Sound slider is usable (Andrew Dec 31, 2026 screenshot:
+   12 tiles in one column were cramped icons, slider a dot). */
+@media (max-height: 430px) {
+  :root { --rail: 104px; }
+  .rail { grid-template-columns: 1fr 1fr; }
+  .rail-audio { grid-column: span 2; flex-direction: row; }
+  .rail-audio .rail-btn { flex: 0 0 44px; }
+  #audio-volume { writing-mode: horizontal-tb; direction: ltr;
+    flex: 1 1 0; min-width: 0; height: 22px; min-height: 22px; }
+}
