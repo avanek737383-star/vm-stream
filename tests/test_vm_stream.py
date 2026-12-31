@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.13")
+        self.assertEqual(server.VERSION, "1.0.14")
 
 
 class ProgressTest(unittest.TestCase):
@@ -288,4 +288,4 @@ class ConnectInteractionTest(unittest.TestCase):
         self.assertIn("Could not check Android within 20s",js)
         self.assertIn("reconnecting automatically",js)
         html=open("public/index.html",encoding="utf-8").read()
-        self.assertIn("app.js?v=1.0.13",html)
+        self.assertIn("app.js?v=1.0.14",html)

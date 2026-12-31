@@ -126,6 +126,10 @@ def claim_pc():
         result.get("still_running") or ["unknown"])
 
 ACTION_TIMEOUTS = {"start": 210, "stop": 150, "suspend": 150, "hardstop": 60}
+# Single-flight control (Andrew Dec 30, 2026): repeated Launch clicks
+# stacked concurrent vmrun suspend attempts on FREEHPGAMER. One control
+# action at a time; concurrent callers get a truthful 409, not a queue.
+_control_lock = threading.Lock()
 
 # Status is stale-while-revalidate + single-flight. Andrew Dec 30 2026:
 # the browser aborted a 12s poll while the server's SSH status could run
@@ -493,6 +497,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if vm not in VMS or action not in ACTIONS:
             self.send_json({"ok": False, "error": "unknown vm/action"}, status=400)
             return
+        if not _control_lock.acquire(blocking=False):
+            self.send_json({"ok": False, "vm": vm, "action": action,
+                            "error": "another VM control action is already "
+                                     "in progress — wait for it to finish"},
+                           status=409)
+            return
+        try:
+            self._control_locked(vm, action)
+        finally:
+            _control_lock.release()
+        return
+
+    def _control_locked(self, vm, action):
         if action == "start":
             ok, detail = claim_pc()
             if not ok:
