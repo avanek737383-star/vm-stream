@@ -39,6 +39,15 @@ SSH_KEY = os.environ.get(
 PASSWORD_FILE = os.environ.get(
     "VM_STREAM_PASSWORD_FILE",
     os.path.expanduser("~/.config/vm-stream/vnc-password"))
+# Audio (Andrew Dec 30, 2026): VNC carries no sound, so guest audio
+# rides a separate Aero-only stream -- PC agent captures the
+# Headphones endpoint VMware renders into, this service bridges it
+# to the browser. RDP/Windows App audio is a different endpoint
+# and is not touched.
+AUDIO_PORT = int(os.environ.get("VM_STREAM_AUDIO_PORT", "5902"))
+AUDIO_TOKEN_FILE = os.environ.get(
+    "VM_STREAM_AUDIO_TOKEN_FILE",
+    os.path.expanduser("~/.config/vm-stream/audio-token"))
 
 with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as fh:
     VERSION = fh.read().strip()
@@ -155,6 +164,14 @@ _status_lock = threading.Lock()
 STATUS_REFRESH_AFTER = 10.0     # serve cache; refresh in background past this
 STATUS_SSH_EVERY = 300.0        # metadata cadence while display is up
 STATUS_SSH_RETRY = (20.0, 45.0, 90.0, 180.0)  # backoff while it is not
+
+
+def audio_token():
+    try:
+        with open(AUDIO_TOKEN_FILE, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
 
 
 def vnc_password():
@@ -429,6 +446,94 @@ def bridge_websocket(client, vm_key):
         thread.join(timeout=2)
 
 
+def bridge_audio(client):
+    """Proxy one browser WebSocket to the PC audio agent.
+
+    Wire shape: agent sends one JSON header line (sample rate /
+    channels / device), forwarded as a WebSocket text frame; after
+    that, raw s16le PCM binary frames. The browser schedules them
+    on WebAudio with a small jitter buffer (~120 ms), so latency
+    stays conversational without crackling on tailnet hiccups."""
+    token = audio_token()
+    if not token:
+        raise OSError("audio token not configured on the NUC")
+    upstream = socket.create_connection((PC_HOST, AUDIO_PORT), timeout=8)
+    upstream.settimeout(10)
+    upstream.sendall(token.encode() + b"\n")
+    header = b""
+    while b"\n" not in header and len(header) < 4096:
+        chunk = upstream.recv(4096)
+        if not chunk:
+            raise OSError("audio agent closed before header")
+        header += chunk
+    line, _, rest = header.partition(b"\n")
+    meta = json.loads(line.decode("utf-8"))
+    if not meta.get("ok"):
+        raise OSError("audio agent refused")
+    upstream.settimeout(None)
+    client.settimeout(None)
+    for sock in (client, upstream):
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+    send_lock = threading.Lock()
+    closed = threading.Event()
+
+    def send_ws(payload, opcode=0x2):
+        with send_lock:
+            client.sendall(ws_encode_frame(payload, opcode))
+
+    send_ws(json.dumps(meta).encode(), opcode=0x1)
+    if rest:
+        send_ws(rest)
+
+    def tcp_to_ws():
+        try:
+            while not closed.is_set():
+                data = upstream.recv(19200)  # 100 ms of 48k stereo s16
+                if not data:
+                    break
+                send_ws(data)
+        except OSError:
+            pass
+        finally:
+            closed.set()
+            try:
+                client.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    thread = threading.Thread(target=tcp_to_ws, daemon=True)
+    thread.start()
+    buf = b""
+    try:
+        while not closed.is_set():
+            _fin, opcode, payload, buf = ws_read_frame(client, buf)
+            if opcode == 0x8:
+                try:
+                    send_ws(b"", opcode=0x8)
+                except OSError:
+                    pass
+                break
+            if opcode == 0x9:
+                send_ws(payload, opcode=0xA)
+    except (ConnectionError, OSError):
+        pass
+    finally:
+        closed.set()
+        for sock in (upstream, client):
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                sock.close()
+            except OSError:
+                pass
+        thread.join(timeout=2)
+
+
 # --- HTTP handler -------------------------------------------------------------
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -484,6 +589,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if path == "/websockify":
             self.handle_websocket(parsed)
+            return
+        if path == "/api/audio":
+            self.handle_audio_websocket()
             return
         if path == "/":
             self.path = "/index.html"
@@ -634,6 +742,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                       "PC is busy — control channel delayed, try again"
                       if rc == 255 else None),
         }, status=200 if rc == 0 else 502)
+
+    def handle_audio_websocket(self):
+        key = self.headers.get("Sec-WebSocket-Key")
+        upgrade = (self.headers.get("Upgrade") or "").lower()
+        if not key or upgrade != "websocket":
+            self.send_json({"ok": False, "error": "bad websocket request"},
+                           status=400)
+            return
+        self.send_response(101, "Switching Protocols")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", ws_accept_key(key))
+        self.end_headers()
+        self.close_connection = True
+        try:
+            bridge_audio(self.connection)
+        except (OSError, ValueError) as exc:
+            print("audio bridge failed: %s" % exc, flush=True)
 
     def handle_websocket(self, parsed):
         params = urllib.parse.parse_qs(parsed.query)

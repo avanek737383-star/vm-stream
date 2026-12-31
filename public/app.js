@@ -363,6 +363,7 @@ async function connect() {
     }, 400);
     tryLockLandscape();
     toast("Connected — desktop fills the window, controls on the right");
+    if (audioWant && !audioOn) audioStart();
     const cv0 = document.querySelector("#screen canvas"); if (cv0) { cv0.tabIndex = 0; cv0.focus({preventScroll:true}); }
     render();
   });
@@ -396,6 +397,7 @@ async function connect() {
 }
 
 function disconnect(notify = true) {
+  if (typeof audioStop === "function") audioStop(audioWant);
   wantReconnect = false;
   wantAutoConnect = false;
   live = false;
@@ -716,6 +718,122 @@ async function confirmDelete(name) {
   closeDialog(null);
   if (ok) toast("Snapshot “" + name + "” deleted");
 }
+
+// --- VM sound (Andrew Dec 30, 2026) -----------------------------------
+// VNC carries no audio. Guest sound renders into FREEHPGAMER's
+// Headphones endpoint (jack leads nowhere); a PC agent loopback-
+// captures it and this page plays it via WebAudio. Aero-only:
+// Windows App/RDP audio redirection is a separate endpoint and is
+// never touched. Off by default (browsers require a tap for audio
+// anyway); the Sound tile toggles, the slider is volume/mute.
+let audioCtx = null, audioGain = null, audioWs = null;
+let audioOn = false, audioWant = false, audioNextTime = 0;
+let audioRate = 48000, audioChannels = 2, audioLeftover = null;
+const audioVolumeEl = $("audio-volume");
+audioVolumeEl.value = localStorage.getItem("vmAudioVolume") || "80";
+
+function audioApplyVolume() {
+  const v = Number(audioVolumeEl.value) / 100;
+  localStorage.setItem("vmAudioVolume", audioVolumeEl.value);
+  if (audioGain) audioGain.gain.value = v * v; // perceptual curve
+  $("audio-sym").textContent = !audioOn ? "🔇" : v === 0 ? "🔈" : v < 0.5 ? "🔉" : "🔊";
+}
+function audioRender() {
+  $("btn-audio").setAttribute("aria-pressed", audioOn ? "true" : "false");
+  audioApplyVolume();
+}
+function audioStop(remember = false) {
+  audioWant = remember;
+  audioOn = false;
+  if (audioWs) { try { audioWs.close(); } catch (e) {} audioWs = null; }
+  audioNextTime = 0; audioLeftover = null;
+  audioRender();
+}
+async function audioStart() {
+  if (audioOn) return;
+  audioWant = true;
+  try {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      audioGain = audioCtx.createGain();
+      audioGain.connect(audioCtx.destination);
+    }
+    await audioCtx.resume();
+  } catch (e) {
+    toast("⚠ Browser blocked VM sound — tap Sound again", 6000);
+    audioWant = false; return;
+  }
+  audioApplyVolume();
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(proto + "//" + location.host + "/api/audio");
+  ws.binaryType = "arraybuffer";
+  audioWs = ws;
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === "string") {
+      try {
+        const meta = JSON.parse(ev.data);
+        audioRate = meta.sampleRate || 48000;
+        audioChannels = meta.channels || 2;
+        audioOn = true; audioRender();
+        toast("🔊 VM sound on (" + (meta.device || "headphones") + ")");
+      } catch (e) { /* header only */ }
+      return;
+    }
+    if (!audioCtx) return;
+    let bytes = new Uint8Array(ev.data);
+    if (audioLeftover) {
+      const merged = new Uint8Array(audioLeftover.length + bytes.length);
+      merged.set(audioLeftover); merged.set(bytes, audioLeftover.length);
+      bytes = merged; audioLeftover = null;
+    }
+    const frameBytes = 2 * audioChannels;
+    const usable = bytes.length - (bytes.length % frameBytes);
+    if (usable < bytes.length) audioLeftover = bytes.slice(usable);
+    if (!usable) return;
+    const frames = usable / frameBytes;
+    const buffer = audioCtx.createBuffer(audioChannels, frames, audioRate);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, usable);
+    for (let ch = 0; ch < audioChannels; ch++) {
+      const out = buffer.getChannelData(ch);
+      for (let i = 0; i < frames; i++) {
+        out[i] = view.getInt16((i * audioChannels + ch) * 2, true) / 32768;
+      }
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer; src.connect(audioGain);
+    const now = audioCtx.currentTime;
+    // ~120 ms jitter buffer; if we drift >350 ms behind (tab was
+    // throttled), resync instead of playing stale sound.
+    if (audioNextTime < now + 0.03 || audioNextTime > now + 0.35) {
+      audioNextTime = now + 0.12;
+    }
+    src.start(audioNextTime);
+    audioNextTime += buffer.duration;
+  };
+  ws.onclose = () => {
+    if (audioWs === ws) {
+      const wasOn = audioOn;
+      audioWs = null; audioOn = false; audioRender();
+      if (wasOn && audioWant) {
+        toast("⚠ VM sound dropped — tap Sound to retry", 6000);
+        audioWant = false;
+      }
+    }
+  };
+  ws.onerror = () => {
+    if (audioWs === ws && !audioOn) {
+      toast("⚠ VM sound unavailable — audio agent on FREEHPGAMER not answering", 7000);
+      audioWant = false;
+    }
+  };
+}
+$("btn-audio").addEventListener("click", () => {
+  if (audioOn || audioWs) { audioStop(false); toast("🔇 VM sound off"); }
+  else audioStart();
+});
+audioVolumeEl.addEventListener("input", audioApplyVolume);
+audioRender();
+
 
 render();
 pollStatus(); // autoconnect fires inside pollStatus when status lands

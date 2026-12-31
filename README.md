@@ -9,6 +9,20 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.2.0 (Dec 30 2026): VM sound in Aero. VNC carries no audio,
+  so guest sound rides a separate Aero-only stream: VMware renders
+  into FREEHPGAMER's Headphones endpoint (jack plugged into
+  nothing), `pc/vm-audio-agent.py` WASAPI-loopback-captures that
+  endpoint (never Speakers), and this service bridges raw 48 kHz
+  stereo PCM to the browser's WebAudio with a ~120 ms jitter
+  buffer. Sound tile + vertical volume slider in the right rail;
+  off by default, tap to enable. Windows App/RDP audio is a
+  separate endpoint and untouched. Honest scope: anything else
+  routed to that same Headphones endpoint would also be heard;
+  in practice that is the VM. Agent binds the tailnet IP only,
+  firewalled to the NUC, shared-token authenticated, captures
+  only while a browser is listening.
+
 - v1.1.0 (Dec 30 2026): Take Snapshot / Restore replace the Suspend
   tiles (snapshot where Start was on the rail, turn-arrow Restore
   where Suspend was; panel gets both too). In-window dialog overlay
@@ -116,7 +130,8 @@ Think of it like a baby monitor for a computer in another room:
 ## Honest limits
 
 - VNC is changed-rectangles, not a video codec: great for desktop/admin,
-  laggy for video/games. No audio over VNC, no clipboard sync.
+  laggy for video/games. No audio over VNC (sound is the separate
+  /api/audio stream above), no clipboard sync.
 - The page asks the guest to resize to the stage (resizeSession); if
   VMware refuses, the framebuffer letterboxes with a visible edge.
 - The VNC password (8 chars, RFB DES) lives in the `.vmx` files on the PC

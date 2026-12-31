@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>VM Stream</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🖥️</text></svg>">
-<link rel="stylesheet" href="style.css?v=1.1.0">
+<link rel="stylesheet" href="style.css?v=1.2.0">
 </head>
 <body>
 <main id="stage">
@@ -78,6 +78,13 @@
     <span class="sym">⊞</span><span class="lbl">Win</span></button>
   <button id="btn-cad" class="rail-btn" title="Ctrl+Alt+Del" aria-label="Ctrl Alt Delete">
     <span class="sym">⌦</span><span class="lbl">C+A+D</span></button>
+  <div class="rail-audio">
+    <button id="btn-audio" class="rail-btn" title="VM sound on/off"
+      aria-label="VM sound" aria-pressed="false">
+      <span class="sym" id="audio-sym">🔇</span><span class="lbl">Sound</span></button>
+    <input id="audio-volume" type="range" min="0" max="100" value="80"
+      aria-label="VM sound volume" title="VM sound volume">
+  </div>
   <button id="btn-rail-snapshot" class="rail-btn" title="Take Snapshot" aria-label="Take Snapshot">
     <span class="sym">📸</span><span class="lbl">Snap</span></button>
   <button id="btn-rail-restore" class="rail-btn" title="Restore snapshot" aria-label="Restore snapshot">
@@ -92,6 +99,6 @@
   spellcheck="false" aria-hidden="true" tabindex="-1"></textarea>
 <div id="toast" class="toast hidden" role="status"></div>
 
-<script type="module" src="app.js?v=1.1.0"></script>
+<script type="module" src="app.js?v=1.2.0"></script>
 </body>
 </html>

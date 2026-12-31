@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.1.0")
+        self.assertEqual(server.VERSION, "1.2.0")
 
 
 class ProgressTest(unittest.TestCase):
@@ -289,7 +289,7 @@ class ConnectInteractionTest(unittest.TestCase):
         self.assertIn("Could not check Android within 20s",js)
         self.assertIn("reconnecting automatically",js)
         html=open("public/index.html",encoding="utf-8").read()
-        self.assertIn("app.js?v=1.1.0",html)
+        self.assertIn("app.js?v=1.2.0",html)
 
 
 class SnapshotTest(unittest.TestCase):
@@ -326,3 +326,53 @@ class SnapshotTest(unittest.TestCase):
         wrapper = self._read("pc", "vmctl-ssh.ps1")
         self.assertIn("snapshot-create|snapshot-revert|snapshot-delete",
                       wrapper)
+
+
+class AudioTest(unittest.TestCase):
+    """v1.2.0: Aero-only VM sound via PC loopback agent."""
+
+    def _read(self, *parts):
+        path = os.path.join(os.path.dirname(__file__), "..", *parts)
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_audio_rail_controls(self):
+        html = self._read("public", "index.html")
+        for keep in ('id="btn-audio"', 'id="audio-volume"',
+                     'id="audio-sym"'):
+            self.assertIn(keep, html)
+        js = self._read("public", "app.js")
+        for keep in ("/api/audio", "AudioContext", "audioStart",
+                     "audioStop", "vmAudioVolume"):
+            self.assertIn(keep, js)
+
+    def test_audio_bridge_and_agent(self):
+        src = self._read("server.py")
+        for keep in ("/api/audio", "bridge_audio", "AUDIO_PORT",
+                     "audio_token"):
+            self.assertIn(keep, src)
+        agent = self._read("pc", "vm-audio-agent.py")
+        for keep in ("choose_loopback", "isLoopbackDevice",
+                     "headphone", "SILENCE"):
+            self.assertIn(keep, agent)
+        install = self._read("pc", "install-vm-audio.ps1")
+        for keep in ("VmStreamAudio", "5902", "100.87.81.52",
+                     "PyAudioWPatch"):
+            self.assertIn(keep, install)
+
+    def test_choose_loopback_prefers_headphones(self):
+        import importlib.util
+        path = os.path.join(os.path.dirname(__file__), "..",
+                            "pc", "vm-audio-agent.py")
+        spec = importlib.util.spec_from_file_location("vm_audio", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        devices = [
+            {"name": "Speakers (Realtek) [Loopback]",
+             "isLoopbackDevice": True},
+            {"name": "Headphones (Realtek) [Loopback]",
+             "isLoopbackDevice": True},
+            {"name": "Microphone Array", "isLoopbackDevice": False},
+        ]
+        self.assertIn("Headphones", mod.choose_loopback(devices)["name"])
+        self.assertIsNone(mod.choose_loopback([]))
