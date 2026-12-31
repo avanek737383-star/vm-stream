@@ -9,6 +9,23 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.1.0 (Dec 30 2026): Take Snapshot / Restore replace the Suspend
+  tiles (snapshot where Start was on the rail, turn-arrow Restore
+  where Suspend was; panel gets both too). In-window dialog overlay
+  for naming/confirming with elapsed progress; hovering Restore on
+  desktop opens the snapshot picker (tap on mobile), with delete.
+  Backend: vmrun listSnapshots/snapshot/revertToSnapshot/
+  deleteSnapshot through the whitelisted forced command (name charset
+  checked in browser, server, wrapper, and vmctl), single-flight
+  with other control actions, Folding@home yields via gpu-busy.flag
+  during snapshot churn, restore claims the PC from Android first
+  and restarts the VM if the snapshot was powered off. Suspend stays
+  a backend verb for Android switching. Load progress is now
+  stage-calibrated (powering on -> VM running -> display up ->
+  connecting -> first picture) instead of filling toward 180s, so a
+  fast boot no longer sits at 5-10% then jumps to done. Also synced
+  the PC's hard-suspend fix into pc/vmctl.ps1.
+
 - v1.0.12 (Dec 30 2026): claim uses agent /android-state
   lightweight probe (one tasklist check) instead of full /status,
   which timed out scanning GPU/Steam/displays under load.

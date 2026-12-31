@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>VM Stream</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🖥️</text></svg>">
-<link rel="stylesheet" href="style.css?v=1.0.14">
+<link rel="stylesheet" href="style.css?v=1.1.0">
 </head>
 <body>
 <main id="stage">
@@ -32,7 +32,8 @@
       </div>
       <div class="power-row">
         <button id="btn-start" class="btn">▶ Start</button>
-        <button id="btn-suspend" class="btn">⏸ Suspend</button>
+        <button id="btn-snapshot" class="btn">📸 Take Snapshot</button>
+        <button id="btn-restore" class="btn">↩ Restore</button>
         <button id="btn-stop" class="btn danger">⏻ Shut down</button>
       </div>
       <button id="btn-connect" class="btn primary big">Connect</button>
@@ -44,6 +45,20 @@
       <div id="screen-overlay" class="screen-overlay hidden"><span id="overlay-text">Connecting…</span></div>
     </section>
 
+    <div id="restore-menu" class="restore-menu hidden" role="menu" aria-label="Snapshots"></div>
+    <div id="dialog-backdrop" class="dialog-backdrop hidden">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <h2 id="dialog-title">Take Snapshot</h2>
+        <p id="dialog-body"></p>
+        <input id="dialog-input" type="text" maxlength="64" autocomplete="off">
+        <div id="dialog-progress" class="progress hidden"><div id="dialog-progress-bar"></div>
+          <span id="dialog-progress-text"></span></div>
+        <div class="dialog-row">
+          <button id="dialog-cancel" class="btn">Cancel</button>
+          <button id="dialog-confirm" class="btn primary">Confirm</button>
+        </div>
+      </div>
+    </div>
     <div id="status-chip" class="status-chip hidden" aria-hidden="true">● Connecting…</div>
   </div>
 </main>
@@ -63,10 +78,10 @@
     <span class="sym">⊞</span><span class="lbl">Win</span></button>
   <button id="btn-cad" class="rail-btn" title="Ctrl+Alt+Del" aria-label="Ctrl Alt Delete">
     <span class="sym">⌦</span><span class="lbl">C+A+D</span></button>
-  <button id="btn-rail-start" class="rail-btn" title="Start VM" aria-label="Start VM">
-    <span class="sym">▶</span><span class="lbl">Start</span></button>
-  <button id="btn-rail-suspend" class="rail-btn" title="Suspend VM" aria-label="Suspend VM">
-    <span class="sym">⏸</span><span class="lbl">Susp</span></button>
+  <button id="btn-rail-snapshot" class="rail-btn" title="Take Snapshot" aria-label="Take Snapshot">
+    <span class="sym">📸</span><span class="lbl">Snap</span></button>
+  <button id="btn-rail-restore" class="rail-btn" title="Restore snapshot" aria-label="Restore snapshot">
+    <span class="sym">↩</span><span class="lbl">Rest</span></button>
   <button id="btn-rail-stop" class="rail-btn danger" title="Shut down VM" aria-label="Shut down VM">
     <span class="sym">⏻</span><span class="lbl">Off</span></button>
   <button id="btn-disconnect" class="rail-btn danger" title="Disconnect" aria-label="Disconnect">
@@ -77,6 +92,6 @@
   spellcheck="false" aria-hidden="true" tabindex="-1"></textarea>
 <div id="toast" class="toast hidden" role="status"></div>
 
-<script type="module" src="app.js?v=1.0.14"></script>
+<script type="module" src="app.js?v=1.1.0"></script>
 </body>
 </html>

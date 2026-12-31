@@ -102,7 +102,7 @@ class LayoutTest(unittest.TestCase):
         html = self._read("public", "index.html")
         self.assertNotIn('<div class="title">', html)
         self.assertNotIn("VM Stream</div>", html)
-        for keep in ('id="tab-windows"', 'id="btn-start"', 'id="btn-suspend"',
+        for keep in ('id="tab-windows"', 'id="btn-start"', 'id="btn-snapshot"', 'id="btn-restore"',
                      'id="btn-stop"', 'id="btn-connect"', 'id="screen"',
                      'id="toolbar"', 'id="hint"', 'screen-placeholder'):
             self.assertIn(keep, html)
@@ -129,8 +129,8 @@ class RailAndRotationTest(unittest.TestCase):
         html = self._read("public", "index.html")
         for tile in ('id="toolbar" class="rail"', 'id="btn-keyboard"',
                      'id="btn-fullscreen"', 'id="btn-esc"', 'id="btn-tab"',
-                     'id="btn-super"', 'id="btn-cad"', 'id="btn-rail-start"',
-                     'id="btn-rail-suspend"', 'id="btn-rail-stop"',
+                     'id="btn-super"', 'id="btn-cad"', 'id="btn-rail-snapshot"',
+                     'id="btn-rail-restore"', 'id="btn-rail-stop"',
                      'id="btn-disconnect"', 'id="status-chip"'):
             self.assertIn(tile, html)
         # Symbol tiles, not wide text buttons.
@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.14")
+        self.assertEqual(server.VERSION, "1.1.0")
 
 
 class ProgressTest(unittest.TestCase):
@@ -181,7 +181,8 @@ class ProgressTest(unittest.TestCase):
         self.assertIn('id="progress"', html)
         self.assertIn('id="progress-text"', html)
         js = self._read("public", "app.js")
-        self.assertIn("gives up at 180s", js)
+        self.assertIn("usually under 30s, gives up at 180s", js)
+        self.assertIn("loadProgress", js)  # stage-calibrated, not 180s-linear
         self.assertIn("busyTimer = setInterval", js)
         self.assertIn("lastError", js)  # sticky failure, not just a toast
 
@@ -288,4 +289,40 @@ class ConnectInteractionTest(unittest.TestCase):
         self.assertIn("Could not check Android within 20s",js)
         self.assertIn("reconnecting automatically",js)
         html=open("public/index.html",encoding="utf-8").read()
-        self.assertIn("app.js?v=1.0.14",html)
+        self.assertIn("app.js?v=1.1.0",html)
+
+
+class SnapshotTest(unittest.TestCase):
+    """v1.1.0: Take Snapshot / Restore replace Suspend tiles."""
+
+    def _read(self, *parts):
+        path = os.path.join(os.path.dirname(__file__), "..", *parts)
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_snapshot_tiles_and_dialog(self):
+        html = self._read("public", "index.html")
+        for keep in ('id="btn-snapshot"', 'id="btn-restore"',
+                     'id="btn-rail-snapshot"', 'id="btn-rail-restore"',
+                     'id="dialog-backdrop"', 'id="restore-menu"'):
+            self.assertIn(keep, html)
+        self.assertNotIn("Suspend", html)
+        js = self._read("public", "app.js")
+        self.assertIn("openSnapshotDialog", js)
+        self.assertIn("confirmRestore", js)
+        self.assertIn('matchMedia("(hover: hover)")', js)
+
+    def test_snapshot_backend_whitelist(self):
+        self.assertTrue(server.SNAPSHOT_NAME_RE.match("OOBE Dec 30"))
+        self.assertFalse(server.SNAPSHOT_NAME_RE.match('x"; rm -rf'))
+        self.assertFalse(server.SNAPSHOT_NAME_RE.match(""))
+        src = self._read("server.py")
+        self.assertIn("/api/snapshots", src)
+        self.assertIn("/api/snapshot", src)
+        ps = self._read("pc", "vmctl.ps1")
+        for verb in ("listSnapshots", "revertToSnapshot", "deleteSnapshot",
+                     "gpu-busy.flag", "suspend $target.vmx hard"):
+            self.assertIn(verb, ps)
+        wrapper = self._read("pc", "vmctl-ssh.ps1")
+        self.assertIn("snapshot-create|snapshot-revert|snapshot-delete",
+                      wrapper)

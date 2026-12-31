@@ -19,6 +19,7 @@ import http.client
 import http.server
 import json
 import os
+import re
 import socket
 import ssl
 import struct
@@ -46,6 +47,15 @@ VMS = {
     "windows": {"name": "Windows 11 x64", "label": "Windows VM", "vnc_port": 5901},
 }
 ACTIONS = {"start", "stop", "suspend", "hardstop"}
+# Snapshots (Andrew Dec 30, 2026): Suspend tile became Take Snapshot /
+# Restore. Suspend stays a backend verb (Android switching uses it);
+# only the UI tiles changed. Names are whitelisted end to end
+# (browser -> here -> forced-command wrapper -> vmctl) so a name can
+# never smuggle a second command through SSH.
+SNAPSHOT_OPS = {"create": "snapshot-create", "revert": "snapshot-revert",
+                "delete": "snapshot-delete"}
+SNAPSHOT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$")
+SNAPSHOT_TIMEOUTS = {"create": 900, "revert": 900, "delete": 600}
 AGENT_URL = os.environ.get(
     "VM_STREAM_AGENT_URL", "https://freehpgamer.taile72a68.ts.net:8491")
 
@@ -465,6 +475,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path == "/api/status":
             self.send_json(get_status())
             return
+        if path == "/api/snapshots":
+            self._snapshots_list()
+            return
         if path == "/api/session":
             # Tailnet-only door (Tailscale Serve); password never leaves it.
             self.send_json({"ok": True, "password": vnc_password()})
@@ -482,6 +495,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ok, detail = claim_pc()
             self.send_json({"ok": ok, "detail": detail},
                            status=200 if ok else 409)
+            return
+        if parsed.path == "/api/snapshot":
+            self._snapshot_post()
             return
         if parsed.path != "/api/control":
             self.send_json({"ok": False, "error": "not found"}, status=404)
@@ -508,6 +524,77 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         finally:
             _control_lock.release()
         return
+
+
+    def _snapshots_list(self):
+        if not _control_lock.acquire(blocking=False):
+            self.send_json({"ok": False, "error": "another VM control "
+                            "action is already in progress"}, status=409)
+            return
+        try:
+            rc, out, err = ssh_vmctl("snapshots windows", timeout=60)
+        except subprocess.TimeoutExpired:
+            self.send_json({"ok": False, "error": "snapshot list timed out"},
+                           status=504)
+            return
+        finally:
+            _control_lock.release()
+        names = []
+        if rc == 0:
+            try:
+                names = json.loads(out).get("snapshots", [])
+            except (ValueError, AttributeError):
+                names = []
+        self.send_json({"ok": rc == 0, "snapshots": names,
+                        "error": None if rc == 0 else
+                        "PC is busy — could not list snapshots, try again"},
+                       status=200 if rc == 0 else 502)
+
+    def _snapshot_post(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except (ValueError, json.JSONDecodeError):
+            self.send_json({"ok": False, "error": "bad JSON"}, status=400)
+            return
+        op = payload.get("op")
+        name = (payload.get("name") or "").strip()
+        if op not in SNAPSHOT_OPS or not SNAPSHOT_NAME_RE.match(name):
+            self.send_json({"ok": False, "error": "snapshot name must be "
+                            "1-64 letters, numbers, spaces, dots, "
+                            "dashes or underscores"}, status=400)
+            return
+        if not _control_lock.acquire(blocking=False):
+            self.send_json({"ok": False, "error": "another VM control "
+                            "action is already in progress — wait for "
+                            "it to finish"}, status=409)
+            return
+        try:
+            if op == "revert":
+                # Restoring takes the PC back: Android must not be
+                # living on it when Windows comes back (same mutual
+                # exclusion as start/connect).
+                ok, detail = claim_pc()
+                if not ok:
+                    self.send_json({"ok": False, "error": detail +
+                                    " — snapshot was not restored"},
+                                   status=409)
+                    return
+            rc, out, err = ssh_vmctl(
+                '%s windows "%s"' % (SNAPSHOT_OPS[op], name),
+                timeout=SNAPSHOT_TIMEOUTS[op])
+        except subprocess.TimeoutExpired:
+            self.send_json({"ok": False, "error": "snapshot %s timed "
+                            "out — check the PC" % op}, status=504)
+            return
+        finally:
+            _control_lock.release()
+        force_status_refresh()
+        self.send_json({"ok": rc == 0, "op": op, "name": name,
+                        "output": out,
+                        "error": None if rc == 0 else
+                        (err or "snapshot %s failed" % op)},
+                       status=200 if rc == 0 else 502)
 
     def _control_locked(self, vm, action):
         if action == "start":

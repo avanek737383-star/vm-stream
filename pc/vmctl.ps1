@@ -1,9 +1,12 @@
 # vmctl.ps1 - control Andrew's Windows VMware VM for the VM Stream service.
 # Called by the NUC vm-stream service over SSH (smbuser) and by Muse (owner).
-# Actions: status | start | stop | suspend | hardstop   Vm: windows
+# Actions: status | start | stop | suspend | hardstop | snapshots |
+#          snapshot-create | snapshot-revert | snapshot-delete
+#          Vm: windows   -Name <snapshot name>
 param(
-  [Parameter(Mandatory=$true)][ValidateSet('status','start','stop','suspend','hardstop')][string]$Action,
-  [ValidateSet('windows')][string]$Vm
+  [Parameter(Mandatory=$true)][ValidateSet('status','start','stop','suspend','hardstop','snapshots','snapshot-create','snapshot-revert','snapshot-delete')][string]$Action,
+  [ValidateSet('windows')][string]$Vm,
+  [string]$Name
 )
 $ErrorActionPreference = 'Stop'
 $vmrun = 'C:\Program Files\VMware\VMware Workstation\vmrun.exe'
@@ -137,7 +140,9 @@ switch ($Action) {
   'suspend' {
     if (-not $isRunning) { Log "$Vm not running"; break }
     Log "suspending $Vm"
-    & $vmrun -T ws @extra suspend $target.vmx soft
+    # Hard suspend: soft waits on guest Tools, which never answers
+    # during install/OOBE and stacked into a 504 (Andrew Dec 30).
+    & $vmrun -T ws @extra suspend $target.vmx hard
     Log "vmrun suspend exit=$LASTEXITCODE"
   }
   'hardstop' {
@@ -145,5 +150,59 @@ switch ($Action) {
     Log "HARD-stopping $Vm"
     & $vmrun -T ws @extra stop $target.vmx hard
     Log "vmrun stop hard exit=$LASTEXITCODE"
+  }
+
+  'snapshots' {
+    $out = & $vmrun -T ws @extra listSnapshots $target.vmx 2>$null
+    $names = @($out | Where-Object { $_ -and $_ -notmatch '^Total snapshots:' } |
+               ForEach-Object { $_.Trim() })
+    @{ snapshots = $names } | ConvertTo-Json -Compress | Write-Output
+  }
+  { $_ -in 'snapshot-create','snapshot-revert','snapshot-delete' } {
+    if (-not $Name -or $Name -notmatch '^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$') {
+      Write-Error "invalid snapshot name"; exit 2
+    }
+    # Folding@home yields while snapshots churn the disk, even if the
+    # VM is off (watchdog already pauses it while vmware-vmx lives;
+    # the flag covers the powered-off case). Only remove a flag we made.
+    $flag = 'C:\AI\gpu-busy.flag'
+    $madeFlag = $false
+    if (-not (Test-Path $flag)) {
+      New-Item -ItemType File -Path $flag -Force | Out-Null; $madeFlag = $true
+    }
+    try {
+      switch ($Action) {
+        'snapshot-create' {
+          Log "creating snapshot '$Name' for $Vm (running=$isRunning)"
+          & $vmrun -T ws @extra snapshot $target.vmx $Name
+        }
+        'snapshot-revert' {
+          Log "reverting $Vm to snapshot '$Name' (was running=$isRunning)"
+          & $vmrun -T ws @extra revertToSnapshot $target.vmx $Name
+          if ($LASTEXITCODE -eq 0 -and $isRunning -and
+              -not ((Get-Running) -contains $target.vmx)) {
+            # Snapshot was taken powered off but Andrew was using the
+            # VM: bring it back up so Restore lands on a live desktop.
+            Log "snapshot was powered off; restarting $Vm nogui via WMI"
+            $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File C:\AI\vm-stream\vmrun-start.ps1 -Vm $Vm"
+            $proc = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd }
+            Log "WMI create return=$($proc.ReturnValue) pid=$($proc.ProcessId)"
+            $deadline = (Get-Date).AddSeconds(180)
+            while ((Get-Date) -lt $deadline) {
+              Start-Sleep -Seconds 3
+              if (((Get-Running) -contains $target.vmx) -and (Test-VncPort $target.port)) { break }
+            }
+          }
+        }
+        'snapshot-delete' {
+          Log "deleting snapshot '$Name' for $Vm"
+          & $vmrun -T ws @extra deleteSnapshot $target.vmx $Name
+        }
+      }
+      Log "$Action '$Name' exit=$LASTEXITCODE"
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    } finally {
+      if ($madeFlag) { Remove-Item $flag -Force -ErrorAction SilentlyContinue }
+    }
   }
 }

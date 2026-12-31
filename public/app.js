@@ -31,6 +31,8 @@ let wantAutoConnect = new URLSearchParams(location.search)
 let reconnectUntil = 0;
 let connectBusy = false; // claim phase must show progress, never a dead button
 let autoConnectTries = 0;
+let snapBusy = false;    // snapshot create/restore/delete in flight
+let dialogResolve = null;
 
 function toast(msg, ms = 2600) {
   const el = $("toast");
@@ -54,6 +56,19 @@ function selectVm(vm, push = true) {
     history.replaceState(null, "", url);
   }
   render();
+}
+
+// Milestone stages for the load bar. Returns {pct, stage}.
+function loadProgress(secs) {
+  const s = vmStatus();
+  const creep = (base, cap, tau) =>
+    Math.round(base + (cap - base) * (1 - Math.exp(-secs / tau)));
+  if (sessionState === "connected") return { pct: 100, stage: "first picture" };
+  if (live || connectBusy) return { pct: creep(86, 97, 6), stage: "connecting to display" };
+  if (s && s.running && s.vncListening)
+    return { pct: creep(78, 86, 5), stage: "display up" };
+  if (s && s.running) return { pct: creep(52, 76, 10), stage: "VM running, display starting" };
+  return { pct: creep(12, 50, 12), stage: "powering on" };
 }
 
 function vmStatus() {
@@ -95,12 +110,17 @@ function render() {
   if (busyAction) {
     const secs = Math.max(0, Math.round((Date.now() - busySince) / 1000));
     prog.classList.remove("hidden");
-    // Honest bar: fills toward the 180s start budget, caps at 95%
-    // until the VM actually reports running + VNC listening.
-    $("progress-bar").style.width =
-      Math.min(95, Math.round(secs / 180 * 100)) + "%";
+    // Stage-calibrated bar (Andrew Dec 30: old bar filled toward a
+    // 180s budget, so a fast ~15s boot sat at 5-10% then BOOM done).
+    // Percent now tracks real milestones -- request sent, VM
+    // running, display listening, first frame -- with a gentle
+    // time-based creep inside each stage, so fast loads look fast
+    // and slow loads never fake completion.
+    const { pct, stage } = loadProgress(secs);
+    $("progress-bar").style.width = pct + "%";
     $("progress-text").textContent =
-      busyAction + "… " + secs + "s (gives up at 180s)";
+      busyAction + "… " + stage + " · " + pct + "% · " + secs +
+      "s (usually under 30s, gives up at 180s)";
   } else {
     prog.classList.add("hidden");
   }
@@ -114,7 +134,8 @@ function render() {
         : (s ? s.name + " on FREEHPGAMER" : "")));
   const running = !!(s && s.running);
   $("btn-start").disabled = !!busyAction || running || (s && (s.ssdPresent === false || s.vmxExists === false));
-  $("btn-suspend").disabled = !!busyAction || !running;
+  $("btn-snapshot").disabled = !!busyAction || snapBusy || (s && (s.ssdPresent === false || s.vmxExists === false));
+  $("btn-restore").disabled = !!busyAction || snapBusy;
   $("btn-stop").disabled = !!busyAction || !running;
   $("btn-connect").disabled = !!busyAction || connectBusy || connected || !(s && s.vncListening);
   $("btn-connect").textContent = connected
@@ -130,15 +151,16 @@ function render() {
                     "btn-cad", "btn-disconnect"]) {
     $(id).disabled = !live;
   }
-  $("btn-rail-start").disabled = $("btn-start").disabled;
-  $("btn-rail-suspend").disabled = $("btn-suspend").disabled;
+  $("btn-rail-snapshot").disabled = $("btn-snapshot").disabled;
+  $("btn-rail-restore").disabled = $("btn-restore").disabled;
   $("btn-rail-stop").disabled = $("btn-stop").disabled;
   const chip = $("status-chip");
   chip.classList.toggle("hidden", !live);
   chip.textContent = busyAction ? "● " + busyAction + "…"
     : sessionState === "connected"
       ? "● Connected · " + VMS[currentVm].label
-      : "● Connecting…";
+      : "● Connecting… " +
+        loadProgress(Math.max(0, Math.round((Date.now() - busySince) / 1000))).pct + "%";
 }
 
 async function pollStatus() {
@@ -248,7 +270,7 @@ function unlockOrientation() {
 
 async function connect() {
   if (rfb || live || connectBusy) return;
-  connectBusy = true; lastError = ""; render();
+  connectBusy = true; lastError = ""; busySince = Date.now(); render();
   toast("Connecting to Windows VM…", 4000);
   // Switching tenants stops the other one now (Andrew Dec 30):
   // claim stops Android before Windows takes the PC.
@@ -421,12 +443,30 @@ kbd.addEventListener("keydown", (e) => {
 
 $("tab-windows").addEventListener("click", () => selectVm("windows"));
 $("btn-start").addEventListener("click", () => control("start"));
-$("btn-suspend").addEventListener("click", () => control("suspend"));
+$("btn-snapshot").addEventListener("click", openSnapshotDialog);
+$("btn-restore").addEventListener("click", toggleRestoreMenu);
 $("btn-stop").addEventListener("click", () => control("stop"));
 $("btn-connect").addEventListener("click", connect);
 $("btn-disconnect").addEventListener("click", () => disconnect(true));
-$("btn-rail-start").addEventListener("click", () => control("start"));
-$("btn-rail-suspend").addEventListener("click", () => control("suspend"));
+$("btn-rail-snapshot").addEventListener("click", openSnapshotDialog);
+$("btn-rail-restore").addEventListener("click", toggleRestoreMenu);
+// Desktop: hovering Restore opens the snapshot picker (Andrew Dec 30);
+// it stays open while the pointer is over the menu itself.
+for (const id of ["btn-rail-restore", "btn-restore"]) {
+  $(id).addEventListener("mouseenter", () => {
+    if (window.matchMedia("(hover: hover)").matches) openRestoreMenu();
+  });
+}
+$("restore-menu").addEventListener("mouseleave", () => {
+  if (window.matchMedia("(hover: hover)").matches) closeRestoreMenu();
+});
+document.addEventListener("click", (e) => {
+  if (!$("restore-menu").classList.contains("hidden") &&
+      !$("restore-menu").contains(e.target) &&
+      e.target.closest("#btn-restore, #btn-rail-restore") === null) {
+    closeRestoreMenu();
+  }
+});
 $("btn-rail-stop").addEventListener("click", () => control("stop"));
 $("btn-keyboard").addEventListener("click", () => {
   kbd.value = ""; kbdValue = "";
@@ -484,6 +524,198 @@ $("btn-esc").addEventListener("click", () => rfb && rfb.sendKey(KEY.Escape, "Esc
 $("btn-tab").addEventListener("click", () => rfb && rfb.sendKey(KEY.Tab, "Tab"));
 $("btn-super").addEventListener("click", () => rfb && rfb.sendKey(KEY.Super_L, "MetaLeft"));
 $("btn-cad").addEventListener("click", () => rfb && rfb.sendCtrlAltDel());
+
+
+// --- Snapshots (Andrew Dec 30, 2026) ----------------------------------
+// Take Snapshot sits where Start was on the rail (Start is useless
+// once connected); Restore is the turn-arrow tile where Suspend was.
+// Dialogs overlay inside this window; progress is elapsed-truthful.
+function defaultSnapshotName() {
+  const d = new Date();
+  const mon = d.toLocaleString("en-US", { month: "short" });
+  let h = d.getHours(); const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12;
+  const m = String(d.getMinutes()).padStart(2, "0");
+  return "Snapshot " + mon + " " + d.getDate() + " " + h + m + ap;
+}
+
+function showDialog({ title, body, inputValue = null, confirmLabel }) {
+  $("dialog-title").textContent = title;
+  $("dialog-body").textContent = body;
+  const input = $("dialog-input");
+  input.classList.toggle("hidden", inputValue === null);
+  if (inputValue !== null) input.value = inputValue;
+  $("dialog-confirm").textContent = confirmLabel;
+  $("dialog-confirm").disabled = false;
+  $("dialog-cancel").disabled = false;
+  $("dialog-progress").classList.add("hidden");
+  $("dialog-backdrop").classList.remove("hidden");
+  if (inputValue !== null) { input.focus(); input.select(); }
+  return new Promise((resolve) => { dialogResolve = resolve; });
+}
+function closeDialog(value) {
+  $("dialog-backdrop").classList.add("hidden");
+  if (dialogResolve) { dialogResolve(value); dialogResolve = null; }
+}
+$("dialog-cancel").addEventListener("click", () => closeDialog(null));
+$("dialog-confirm").addEventListener("click", () => {
+  const input = $("dialog-input");
+  closeDialog(input.classList.contains("hidden") ? true : input.value.trim());
+});
+$("dialog-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("dialog-confirm").click();
+  if (e.key === "Escape") closeDialog(null);
+});
+
+async function snapshotOp(op, name, verbLabel) {
+  snapBusy = true; render();
+  const t0 = Date.now();
+  const prog = $("dialog-progress");
+  prog.classList.remove("hidden");
+  $("dialog-confirm").disabled = true;
+  $("dialog-cancel").disabled = true;
+  const tick = () => {
+    const secs = Math.round((Date.now() - t0) / 1000);
+    // Milestone-free operation: creep toward 95% on the measured
+    // scale (running snapshot of 8GB RAM to the external SSD took
+    // 4m06s on Dec 30), never claiming done before VMware says so.
+    const pct = Math.round(8 + 87 * (1 - Math.exp(-secs / 110)));
+    $("dialog-progress-bar").style.width = pct + "%";
+    $("dialog-progress-text").textContent =
+      verbLabel + "… " + pct + "% · " + secs + "s (a running snapshot takes ~4 min)";
+  };
+  tick();
+  const iv = setInterval(tick, 1000);
+  try {
+    const res = await fetch("/api/snapshot", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ op, name }),
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "snapshot failed");
+    $("dialog-progress-bar").style.width = "100%";
+    $("dialog-progress-text").textContent = verbLabel + "… done";
+    return true;
+  } catch (e) {
+    lastError = e.message;
+    toast("⚠ " + e.message, 9000);
+    return false;
+  } finally {
+    clearInterval(iv);
+    snapBusy = false;
+    render(); pollStatus();
+  }
+}
+
+async function openSnapshotDialog() {
+  if (snapBusy || busyAction) return;
+  closeRestoreMenu();
+  const name = await showDialog({
+    title: "📸 Take Snapshot",
+    body: "Save the Windows VM exactly as it is right now — desktop, " +
+          "open apps, everything — so Restore can bring this moment back.",
+    inputValue: defaultSnapshotName(),
+    confirmLabel: "Take Snapshot",
+  });
+  if (!name) return;
+  if (!/^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$/.test(name)) {
+    toast("⚠ Name: letters, numbers, spaces, dots, dashes (max 64)", 7000);
+    return;
+  }
+  // Reopen as a progress dialog (showDialog resolved on confirm).
+  $("dialog-title").textContent = "📸 Take Snapshot";
+  $("dialog-body").textContent = "Saving “" + name + "”…";
+  $("dialog-input").classList.add("hidden");
+  $("dialog-backdrop").classList.remove("hidden");
+  const ok = await snapshotOp("create", name, "Taking snapshot");
+  closeDialog(null);
+  if (ok) toast("📸 Snapshot “" + name + "” saved");
+}
+
+async function fetchSnapshots() {
+  const res = await fetch("/api/snapshots", { cache: "no-store" });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "could not list snapshots");
+  return data.snapshots || [];
+}
+
+async function openRestoreMenu() {
+  const menu = $("restore-menu");
+  menu.innerHTML = "<h3>Restore snapshot</h3>" +
+    '<p class="restore-empty">Loading…</p>';
+  menu.classList.remove("hidden");
+  let names;
+  try { names = await fetchSnapshots(); }
+  catch (e) {
+    menu.innerHTML = "<h3>Restore snapshot</h3>" +
+      '<p class="restore-empty">⚠ ' + e.message + "</p>";
+    return;
+  }
+  if (!names.length) {
+    menu.innerHTML = "<h3>Restore snapshot</h3>" +
+      '<p class="restore-empty">No snapshots yet — Take Snapshot first.</p>';
+    return;
+  }
+  menu.innerHTML = "<h3>Restore snapshot</h3>";
+  for (const name of names) {
+    const row = document.createElement("div");
+    row.className = "restore-item";
+    const pick = document.createElement("button");
+    pick.className = "restore-pick"; pick.textContent = "↩ " + name;
+    pick.addEventListener("click", () => confirmRestore(name));
+    const del = document.createElement("button");
+    del.className = "restore-del"; del.textContent = "✕";
+    del.title = "Delete snapshot"; del.setAttribute("aria-label",
+      "Delete snapshot " + name);
+    del.addEventListener("click", () => confirmDelete(name));
+    row.append(pick, del);
+    menu.append(row);
+  }
+}
+function closeRestoreMenu() { $("restore-menu").classList.add("hidden"); }
+function toggleRestoreMenu() {
+  if ($("restore-menu").classList.contains("hidden")) openRestoreMenu();
+  else closeRestoreMenu();
+}
+
+async function confirmRestore(name) {
+  closeRestoreMenu();
+  const yes = await showDialog({
+    title: "↩ Restore snapshot",
+    body: "Restore “" + name + "”? The VM goes back to exactly that " +
+          "moment. Anything changed since then is replaced.",
+    confirmLabel: "Restore",
+  });
+  if (!yes) return;
+  $("dialog-title").textContent = "↩ Restore snapshot";
+  $("dialog-body").textContent = "Restoring “" + name + "”…";
+  $("dialog-backdrop").classList.remove("hidden");
+  const wasLive = live;
+  if (wasLive) disconnect(false);
+  const ok = await snapshotOp("revert", name, "Restoring snapshot");
+  closeDialog(null);
+  if (ok) {
+    toast("↩ Restored “" + name + "”");
+    await pollStatus();
+    const s = vmStatus();
+    if (s && s.vncListening && !live) connect();
+  }
+}
+
+async function confirmDelete(name) {
+  closeRestoreMenu();
+  const yes = await showDialog({
+    title: "Delete snapshot",
+    body: "Delete “" + name + "”? This restore point goes away for good.",
+    confirmLabel: "Delete",
+  });
+  if (!yes) return;
+  $("dialog-title").textContent = "Delete snapshot";
+  $("dialog-body").textContent = "Deleting “" + name + "”…";
+  $("dialog-backdrop").classList.remove("hidden");
+  const ok = await snapshotOp("delete", name, "Deleting snapshot");
+  closeDialog(null);
+  if (ok) toast("Snapshot “" + name + "” deleted");
+}
 
 render();
 pollStatus(); // autoconnect fires inside pollStatus when status lands

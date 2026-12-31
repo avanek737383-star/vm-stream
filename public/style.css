@@ -237,3 +237,58 @@ body.live .rail-btn { background: #1e1e2c; border-color: #34344c; color: #f2f2f8
 @media (prefers-reduced-motion: reduce) {
   .toast, .btn, .rail-btn, .screen-overlay { transition: opacity .1s ease; }
 }
+
+/* Snapshot dialog + restore menu (Andrew Dec 30, 2026): overlay
+   inside this window, never a browser prompt. */
+.dialog-backdrop {
+  position: absolute; inset: 0; z-index: 40; display: flex;
+  align-items: center; justify-content: center; padding: 16px;
+  background: rgba(0,0,0,.55); backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.dialog {
+  width: min(420px, 100%); background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+  box-shadow: 0 18px 50px rgba(0,0,0,.5); display: flex;
+  flex-direction: column; gap: 12px;
+}
+.dialog h2 { margin: 0; font-size: 19px; }
+.dialog p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+#dialog-input {
+  padding: 11px 12px; font-size: 16px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+}
+.dialog-row { display: flex; gap: 8px; }
+.dialog-row .btn.primary { width: auto; }
+#dialog-progress-bar {
+  position: absolute; inset: 0 auto 0 0; width: 0%;
+  background: linear-gradient(120deg, var(--accent-a), var(--accent-b));
+  transition: width .5s ease;
+}
+#dialog-progress-text {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  height: 100%; font-size: 12.5px; font-weight: 700;
+  text-shadow: 0 1px 2px var(--surface);
+}
+.restore-menu {
+  position: absolute; z-index: 39; right: 6px; top: 50%;
+  transform: translateY(-50%); width: min(300px, 82%);
+  max-height: 76%; overflow: auto; padding: 8px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 14px 44px rgba(0,0,0,.45);
+}
+.restore-menu h3 { margin: 4px 8px 8px; font-size: 13px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .05em; }
+.restore-item { display: flex; gap: 6px; align-items: stretch; }
+.restore-pick {
+  flex: 1; text-align: left; padding: 10px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--text); font: inherit; font-weight: 600;
+  cursor: pointer; overflow-wrap: anywhere;
+}
+.restore-pick:hover, .restore-pick:focus-visible { background: var(--bg); }
+.restore-del {
+  border: 0; border-radius: 10px; background: transparent; color: var(--danger);
+  cursor: pointer; padding: 0 10px; font-size: 15px;
+}
+.restore-empty { margin: 6px 8px 10px; color: var(--muted); font-size: 14px; }
