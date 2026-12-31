@@ -430,6 +430,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        if self.path.split("?")[0].endswith((".html", ".js", ".css")) or self.path.startswith("/?"):
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self'; style-src 'self'; "

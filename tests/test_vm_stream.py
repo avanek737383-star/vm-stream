@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.0.12")
+        self.assertEqual(server.VERSION, "1.0.13")
 
 
 class ProgressTest(unittest.TestCase):
@@ -280,3 +280,12 @@ class AgentDnsFallbackTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ConnectInteractionTest(unittest.TestCase):
+    def test_connect_never_silent(self):
+        js=open("public/app.js",encoding="utf-8").read()
+        self.assertIn("connectBusy",js)
+        self.assertIn("Could not check Android within 20s",js)
+        self.assertIn("reconnecting automatically",js)
+        html=open("public/index.html",encoding="utf-8").read()
+        self.assertIn("app.js?v=1.0.13",html)

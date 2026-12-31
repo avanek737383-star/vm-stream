@@ -29,6 +29,8 @@ let wantReconnect = false;  // was connected, dropped (VM reboot?)
 let wantAutoConnect = new URLSearchParams(location.search)
   .get("autoconnect") === "1"; // until first connect / manual exit
 let reconnectUntil = 0;
+let connectBusy = false; // claim phase must show progress, never a dead button
+let autoConnectTries = 0;
 
 function toast(msg, ms = 2600) {
   const el = $("toast");
@@ -114,10 +116,11 @@ function render() {
   $("btn-start").disabled = !!busyAction || running || (s && (s.ssdPresent === false || s.vmxExists === false));
   $("btn-suspend").disabled = !!busyAction || !running;
   $("btn-stop").disabled = !!busyAction || !running;
-  $("btn-connect").disabled = !!busyAction || connected || !(s && s.vncListening);
+  $("btn-connect").disabled = !!busyAction || connectBusy || connected || !(s && s.vncListening);
   $("btn-connect").textContent = connected
     ? "Connected to " + VMS[currentVm].label
-    : (running ? "Connect to " + VMS[currentVm].label
+    : connectBusy ? "Connecting…"
+               : (running ? "Connect to " + VMS[currentVm].label
                : "Start the VM, then Connect");
   // Rail is always up (right side, both orientations); only its
   // session tiles dim while disconnected. Panel/tabs hide via
@@ -163,7 +166,7 @@ async function pollStatus() {
   const s = vmStatus();
   if (!s) setTimeout(pollStatus, 1500); // first refresh still landing
   if (wantAutoConnect && !live && s && s.vncListening) {
-    wantAutoConnect = false; connect();
+    connect();
   }
   if (wantReconnect && !live && s && s.vncListening) {
     wantReconnect = false; connect();
@@ -244,27 +247,32 @@ function unlockOrientation() {
 }
 
 async function connect() {
-  if (rfb || live) return;
+  if (rfb || live || connectBusy) return;
+  connectBusy = true; lastError = ""; render();
+  toast("Connecting to Windows VM…", 4000);
   // Switching tenants stops the other one now (Andrew Dec 30):
   // claim stops Android before Windows takes the PC.
   overlay("Switching to Windows — stopping Android if it is up…");
   try {
-    const claim = await (await fetch("api/claim",
-                                     {method: "POST"})).json();
+    const ctl = new AbortController();
+    const claimTo = setTimeout(() => ctl.abort(), 20000);
+    const claimRes = await fetch("/api/claim", {method: "POST", signal: ctl.signal});
+    clearTimeout(claimTo);
+    const claim = await claimRes.json();
     if (!claim.ok) {
       lastError = claim.detail +
         " — not connecting on top of it. Tap Connect to retry.";
       toast("⚠ " + lastError, 9000);
-      render();
+      connectBusy = false; render();
       return;
     }
   } catch (e) {
-    lastError = "Could not check Android — not stacking Windows on it.";
+    lastError = "Could not check Android within 20s — not stacking Windows on it. Tap Connect to retry.";
     toast("⚠ " + lastError, 9000);
-    render();
+    connectBusy = false; render();
     return;
   }
-  live = true;
+  live = true; connectBusy = false;
   sessionState = "connecting";
   tryLockLandscape();
   overlay("Connecting to " + VMS[currentVm].label + "…");
@@ -306,7 +314,7 @@ async function connect() {
   rfb.addEventListener("connect", () => {
     clearInterval(connectTimer);
     lastError = "";
-    sessionState = "connected";
+    sessionState = "connected"; autoConnectTries = 0;
     // RFB "connect" precedes the first frame; a black rectangle with
     // no words reads as broken. Hold the overlay until pixels land
     // (or 8s, for a genuinely black guest screen).
@@ -333,6 +341,7 @@ async function connect() {
     }, 400);
     tryLockLandscape();
     toast("Connected — desktop fills the window, controls on the right");
+    const cv0 = document.querySelector("#screen canvas"); if (cv0) { cv0.tabIndex = 0; cv0.focus({preventScroll:true}); }
     render();
   });
   rfb.addEventListener("disconnect", (e) => {
@@ -343,11 +352,13 @@ async function connect() {
     sessionState = "off";
     unlockOrientation();
     overlay(null);
-    if (!clean) {
+    if (!clean || autoConnectTries < 2) {
+      autoConnectTries++;
       // VM reboot (install restarts) drops VNC; reconnect by itself
       // when display returns instead of dumping to panel.
       wantReconnect = true; reconnectUntil = Date.now() + 120000;
-      toast("Connection dropped — VM may be restarting, reconnecting when display returns…", 6000);
+      lastError = "Display connection dropped before it became interactive — reconnecting automatically…";
+      toast(lastError, 6000);
       const iv = setInterval(() => {
         if (!wantReconnect || live) { clearInterval(iv); return; }
         pollStatus();
