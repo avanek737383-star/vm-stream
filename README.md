@@ -9,6 +9,13 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.2.1 (Dec 30 2026): VMware Tools 13.1.5 installed in guest
+  (checkToolsState=running after reboot); idle unload -- VM
+  auto-suspends 5 minutes after last viewer disconnects so FAH
+  resumes; auto-reconnect no longer re-claims Android (stray
+  "could not check Android" toast over healthy Windows window).
+  Note: VMware VNC display stays 1024x768 fixed -- Tools dynamic
+  resize does not apply over VNC, canvas scales to window.
 - v1.2.0 (Dec 30 2026): VM sound in Aero. VNC carries no audio,
   so guest sound rides a separate Aero-only stream: VMware renders
   into FREEHPGAMER's Headphones endpoint (jack plugged into

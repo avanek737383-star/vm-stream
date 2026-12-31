@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.2.0")
+        self.assertEqual(server.VERSION, "1.2.1")
 
 
 class ProgressTest(unittest.TestCase):
@@ -286,10 +286,10 @@ class ConnectInteractionTest(unittest.TestCase):
     def test_connect_never_silent(self):
         js=open("public/app.js",encoding="utf-8").read()
         self.assertIn("connectBusy",js)
-        self.assertIn("Could not check Android within 20s",js)
+        self.assertIn("Could not verify Android is stopped within 20s",js)
         self.assertIn("reconnecting automatically",js)
         html=open("public/index.html",encoding="utf-8").read()
-        self.assertIn("app.js?v=1.2.0",html)
+        self.assertIn("app.js?v=1.2.1",html)
 
 
 class SnapshotTest(unittest.TestCase):
@@ -329,7 +329,7 @@ class SnapshotTest(unittest.TestCase):
 
 
 class AudioTest(unittest.TestCase):
-    """v1.2.0: Aero-only VM sound via PC loopback agent."""
+    """v1.2.1: Aero-only VM sound via PC loopback agent."""
 
     def _read(self, *parts):
         path = os.path.join(os.path.dirname(__file__), "..", *parts)
@@ -376,3 +376,24 @@ class AudioTest(unittest.TestCase):
         ]
         self.assertIn("Headphones", mod.choose_loopback(devices)["name"])
         self.assertIsNone(mod.choose_loopback([]))
+
+class IdleUnloadTest(unittest.TestCase):
+    def test_idle_due_only_unwatched_after_window(self):
+        import time as _t
+        server.client_disconnected("windows")
+        with server._idle_lock:
+            server._idle["windows"]["clients"] = 0
+            server._idle["windows"]["last_activity"] = _t.time()
+        self.assertFalse(server.idle_due("windows"))
+        later = _t.time() + server.IDLE_SUSPEND_SECONDS + 1
+        self.assertTrue(server.idle_due("windows", now=later))
+        server.client_connected("windows")
+        self.assertFalse(server.idle_due("windows", now=later))
+        server.client_disconnected("windows")
+
+    def test_claim_not_repeated_on_reconnect(self):
+        with open(os.path.join(os.path.dirname(__file__), "..",
+                               "public", "app.js")) as fh:
+            src = fh.read()
+        self.assertIn("claimDone", src)
+        self.assertIn("Could not verify Android is stopped", src)

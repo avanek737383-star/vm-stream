@@ -48,6 +48,9 @@ AUDIO_PORT = int(os.environ.get("VM_STREAM_AUDIO_PORT", "5902"))
 AUDIO_TOKEN_FILE = os.environ.get(
     "VM_STREAM_AUDIO_TOKEN_FILE",
     os.path.expanduser("~/.config/vm-stream/audio-token"))
+# Idle unload (Andrew Dec 30, 2026): 5 minutes after the last viewer
+# disconnects, suspend the VM so FREEHPGAMER/FAH get the machine back.
+IDLE_SUSPEND_SECONDS = int(os.environ.get("VM_STREAM_IDLE_SECONDS", "300"))
 
 with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as fh:
     VERSION = fh.read().strip()
@@ -164,6 +167,67 @@ _status_lock = threading.Lock()
 STATUS_REFRESH_AFTER = 10.0     # serve cache; refresh in background past this
 STATUS_SSH_EVERY = 300.0        # metadata cadence while display is up
 STATUS_SSH_RETRY = (20.0, 45.0, 90.0, 180.0)  # backoff while it is not
+
+# Idle-unload state: VNC viewer count + last activity per VM. Server
+# start counts as activity, so a VM left running with nobody watching
+# suspends one idle window after this service (re)starts.
+_idle_lock = threading.Lock()
+_idle = {k: {"clients": 0, "last_activity": time.time()} for k in VMS}
+
+
+def note_activity(vm):
+    with _idle_lock:
+        _idle[vm]["last_activity"] = time.time()
+
+
+def client_connected(vm):
+    with _idle_lock:
+        _idle[vm]["clients"] += 1
+        _idle[vm]["last_activity"] = time.time()
+
+
+def client_disconnected(vm):
+    with _idle_lock:
+        _idle[vm]["clients"] = max(0, _idle[vm]["clients"] - 1)
+        _idle[vm]["last_activity"] = time.time()
+
+
+def idle_due(vm, now=None):
+    """True when nobody is watching and the idle window has elapsed."""
+    now = time.time() if now is None else now
+    with _idle_lock:
+        st = dict(_idle[vm])
+    return (st["clients"] == 0
+            and now - st["last_activity"] >= IDLE_SUSPEND_SECONDS)
+
+
+def idle_watchdog():
+    while True:
+        time.sleep(15)
+        for vm, meta in VMS.items():
+            if not idle_due(vm):
+                continue
+            if not vnc_reachable(meta["vnc_port"]):
+                note_activity(vm)  # already off; re-check next window
+                continue
+            if not _control_lock.acquire(blocking=False):
+                continue  # snapshot/control in flight; try next tick
+            try:
+                if not idle_due(vm):
+                    continue
+                print("idle-unload: suspending %s after %ds unwatched"
+                      % (vm, IDLE_SUSPEND_SECONDS), flush=True)
+                rc, out, err = ssh_vmctl("suspend %s" % vm,
+                                         timeout=ACTION_TIMEOUTS["suspend"])
+                print("idle-unload suspend rc=%s %s %s" % (rc, out, err),
+                      flush=True)
+                note_activity(vm)
+                force_status_refresh()
+            except Exception as exc:
+                print("idle-unload failed: %s" % exc, flush=True)
+                note_activity(vm)
+            finally:
+                _control_lock.release()
 
 
 def audio_token():
@@ -377,6 +441,7 @@ def bridge_websocket(client, vm_key):
     """Proxy one browser WebSocket to the VM's VNC TCP socket."""
     port = VMS[vm_key]["vnc_port"]
     upstream = socket.create_connection((PC_HOST, port), timeout=8)
+    client_connected(vm_key)
     upstream.settimeout(None)
     client.settimeout(None)
     for sock in (client, upstream):
@@ -444,6 +509,7 @@ def bridge_websocket(client, vm_key):
             except OSError:
                 pass
         thread.join(timeout=2)
+        client_disconnected(vm_key)
 
 
 def bridge_audio(client):
@@ -705,6 +771,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                        status=200 if rc == 0 else 502)
 
     def _control_locked(self, vm, action):
+        note_activity(vm)
         if action == "start":
             ok, detail = claim_pc()
             if not ok:
@@ -787,6 +854,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 def main():
+    threading.Thread(target=idle_watchdog, daemon=True).start()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     print("VM Stream v%s on 127.0.0.1:%d (PC %s)" % (VERSION, PORT, PC_HOST),

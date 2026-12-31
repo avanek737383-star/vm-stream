@@ -30,6 +30,7 @@ let wantAutoConnect = new URLSearchParams(location.search)
   .get("autoconnect") === "1"; // until first connect / manual exit
 let reconnectUntil = 0;
 let connectBusy = false; // claim phase must show progress, never a dead button
+let claimDone = false; // Android already verified stopped this session
 let autoConnectTries = 0;
 let snapBusy = false;    // snapshot create/restore/delete in flight
 let dialogResolve = null;
@@ -274,6 +275,13 @@ async function connect() {
   toast("Connecting to Windows VM…", 4000);
   // Switching tenants stops the other one now (Andrew Dec 30):
   // claim stops Android before Windows takes the PC.
+  // Auto-reconnects (VM reboot/display drop) must not re-claim:
+  // Android was already verified stopped, and a slow agent probe
+  // otherwise toasts a scary Android error over a healthy Windows
+  // window (Andrew Dec 30). Claim again only if VM is not running.
+  const vmRunning = status && status.vms &&
+    status.vms[currentVm] && status.vms[currentVm].running;
+  if (!(claimDone && vmRunning)) {
   overlay("Switching to Windows — stopping Android if it is up…");
   try {
     const ctl = new AbortController();
@@ -281,6 +289,7 @@ async function connect() {
     const claimRes = await fetch("/api/claim", {method: "POST", signal: ctl.signal});
     clearTimeout(claimTo);
     const claim = await claimRes.json();
+    if (claim.ok) claimDone = true;
     if (!claim.ok) {
       lastError = claim.detail +
         " — not connecting on top of it. Tap Connect to retry.";
@@ -289,10 +298,11 @@ async function connect() {
       return;
     }
   } catch (e) {
-    lastError = "Could not check Android within 20s — not stacking Windows on it. Tap Connect to retry.";
+    lastError = "Could not verify Android is stopped within 20s — not stacking Windows on it. Tap Connect to retry.";
     toast("⚠ " + lastError, 9000);
     connectBusy = false; render();
     return;
+  }
   }
   live = true; connectBusy = false;
   sessionState = "connecting";
