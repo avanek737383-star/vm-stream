@@ -9,6 +9,7 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.3.2 (Jan 1, 2027): Sound tile gets its full rail row (icon/label no longer clipped); volume slider is a popover left of the rail shown only while sound is on, instead of a blank oval squeezed under the tile.
 - v1.3.1 (Dec 31, 2026): short-landscape rail goes two columns
   so tiles keep labels and the Sound slider is usable.
 - v1.3.0 (Dec 31 2026): Touch vs Trackpad input modes (rail Pad/Touch

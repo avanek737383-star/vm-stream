@@ -303,14 +303,21 @@ body.live .rail-btn { background: #1e1e2c; border-color: #34344c; color: #f2f2f8
 /* VM sound (Andrew Dec 30, 2026): mute tile + volume slider in the
    rail. Slider is vertical so it fits the 54px rail; Aero-only --
    it never touches FREEHPGAMER or RDP audio routing. */
-.rail-audio { min-height: 0; min-width: 0; overflow: hidden; display: flex;
-  flex-direction: column; align-items: center; gap: 3px; }
-.rail-audio .rail-btn { flex: 1 1 0; width: 100%; }
+/* Andrew Jan 1: button+slider squeezed into one rail row clipped the
+   Sound icon/label and left the slider as a blank oval underneath.
+   Tile now gets the full row like every other tile; the volume slider
+   is a popover to the left of the rail, only while sound is on. */
+.rail-audio { position: relative; min-height: 0; min-width: 0; display: flex; }
+.rail-audio .rail-btn { flex: 1 1 auto; width: 100%; height: 100%; }
 .rail-audio .rail-btn[aria-pressed="true"] {
   border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
-#audio-volume { writing-mode: vertical-lr; direction: rtl;
-  width: 22px; flex: 1 1 0; min-height: 18px; height: auto; margin: 0;
-  accent-color: var(--accent-a); cursor: pointer; }
+#audio-volume { display: none; writing-mode: vertical-lr; direction: rtl;
+  position: absolute; right: calc(100% + 10px); top: 50%;
+  transform: translateY(-50%); width: 30px; height: 130px; margin: 0;
+  padding: 8px 0; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface); box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  accent-color: var(--accent-a); cursor: pointer; z-index: 30; }
+.rail-audio:has(.rail-btn[aria-pressed="true"]) #audio-volume { display: block; }
 
 /* Trackpad mode + pinch zoom (Andrew Dec 31, 2026): gesture layer
    sits over the canvas only while trackpad mode is on (touch mode
