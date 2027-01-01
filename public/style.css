@@ -313,10 +313,28 @@ body.live .rail-btn { background: #1e1e2c; border-color: #34344c; color: #f2f2f8
   border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
 #audio-volume { display: none; writing-mode: vertical-lr; direction: rtl;
   position: absolute; right: calc(100% + 10px); top: 50%;
-  transform: translateY(-50%); width: 30px; height: 130px; margin: 0;
-  padding: 8px 0; border: 1px solid var(--border); border-radius: 12px;
+  transform: translateY(-50%); width: 30px; height: 140px; margin: 0;
+  padding: 0; border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface); box-shadow: 0 8px 24px rgba(0,0,0,.35);
-  accent-color: var(--accent-a); cursor: pointer; z-index: 30; }
+  cursor: pointer; z-index: 30; -webkit-appearance: none; appearance: none;
+  --fill: 80%; }
+#audio-volume::-webkit-slider-runnable-track { width: 6px; height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(to top, var(--accent-a) var(--fill),
+    var(--border) var(--fill)); }
+#audio-volume::-webkit-slider-thumb { -webkit-appearance: none;
+  width: 22px; height: 22px; border-radius: 50%; background: #fff;
+  border: 1px solid var(--border); box-shadow: 0 1px 4px rgba(0,0,0,.35);
+  margin-left: -8px; }
+#audio-volume::-moz-range-track { width: 6px; height: 100%;
+  border-radius: 3px; background: var(--border); }
+#audio-volume::-moz-range-progress { width: 6px; border-radius: 3px;
+  background: var(--accent-a); }
+#audio-volume::-moz-range-thumb { width: 20px; height: 20px;
+  border-radius: 50%; background: #fff; border: 1px solid var(--border); }
+#btn-clipboard[aria-pressed="true"] { border-color: var(--ok);
+  box-shadow: inset 0 0 0 1px var(--ok); }
+#btn-clipboard[aria-pressed="false"] { opacity: .55; }
 .rail-audio:has(.rail-btn[aria-pressed="true"]) #audio-volume { display: block; }
 
 /* Trackpad mode + pinch zoom (Andrew Dec 31, 2026): gesture layer
@@ -361,5 +379,10 @@ body.edge .rail-btn { background: rgba(30,30,44,.72); color: #f2f2f8;
   .rail-audio { grid-column: span 2; flex-direction: row; }
   .rail-audio .rail-btn { flex: 0 0 44px; }
   #audio-volume { writing-mode: horizontal-tb; direction: ltr;
-    flex: 1 1 0; min-width: 0; height: 22px; min-height: 22px; }
+    flex: 1 1 0; min-width: 0; height: 22px; min-height: 22px;
+    position: static; transform: none; width: auto; }
+  #audio-volume::-webkit-slider-runnable-track { width: 100%; height: 6px;
+    background: linear-gradient(to right, var(--accent-a) var(--fill),
+      var(--border) var(--fill)); }
+  #audio-volume::-webkit-slider-thumb { margin-left: 0; margin-top: -8px; }
 }

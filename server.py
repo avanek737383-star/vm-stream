@@ -638,6 +638,10 @@ def bridge_audio(client):
     try:
         while not closed.is_set():
             _fin, opcode, payload, buf = ws_read_frame(client, buf)
+            # Pongs prove the viewer is alive (Jan 1 2027: this was
+            # never updated in the audio bridge, so the ping loop
+            # killed VM sound ~50s in even with the window open).
+            last_rx[0] = time.time()
             if opcode == 0x8:
                 try:
                     send_ws(b"", opcode=0x8)
@@ -660,6 +664,29 @@ def bridge_audio(client):
             except OSError:
                 pass
         thread.join(timeout=2)
+
+
+# Shared clipboard bridge (Andrew Jan 1, 2027): VMware's VNC server
+# carries no clipboard channel and Tools was not running, so a tiny
+# guest agent (pc/clip-agent.ps1) syncs the guest clipboard through
+# here. In-memory only, tailnet-only door, latest text wins.
+_clip_lock = threading.Lock()
+_clip = {"text": "", "source": "", "seq": 0, "guest_seen": 0.0}
+
+def clip_get(source=""):
+    with _clip_lock:
+        if source == "guest":
+            _clip["guest_seen"] = time.time()
+        return dict(_clip, guest_alive=time.time() - _clip["guest_seen"] < 10)
+
+def clip_post(text, source):
+    with _clip_lock:
+        if source == "guest":
+            _clip["guest_seen"] = time.time()
+        if text != _clip["text"]:
+            _clip.update(text=text[:100000], source=source)
+            _clip["seq"] += 1
+        return dict(_clip, guest_alive=time.time() - _clip["guest_seen"] < 10)
 
 
 # --- HTTP handler -------------------------------------------------------------
@@ -711,6 +738,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path == "/api/snapshots":
             self._snapshots_list()
             return
+        if path == "/api/clipboard":
+            q = urllib.parse.parse_qs(parsed.query)
+            self.send_json({"ok": True, **clip_get(q.get("source", [""])[0])})
+            return
+        if path == "/clip-agent.ps1":
+            body = open(os.path.join(os.path.dirname(__file__),
+                                     "pc", "clip-agent.ps1"), "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/api/session":
             # Tailnet-only door (Tailscale Serve); password never leaves it.
             self.send_json({"ok": True, "password": vnc_password()})
@@ -742,6 +782,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if vm in VMS:
                 note_heartbeat(vm)
             self.send_json({"ok": True})
+            return
+        if parsed.path == "/api/clipboard":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                payload = json.loads(self.rfile.read(length) or b"{}")
+            except (ValueError, json.JSONDecodeError):
+                payload = {}
+            source = payload.get("source", "browser")
+            if source not in ("browser", "guest"):
+                source = "browser"
+            self.send_json({"ok": True,
+                            **clip_post(str(payload.get("text", "")), source)})
             return
         if parsed.path == "/api/snapshot":
             self._snapshot_post()

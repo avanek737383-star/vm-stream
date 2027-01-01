@@ -9,6 +9,16 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.3.4 (Jan 1, 2027): shared clipboard (Clip rail tile toggles): VMware VNC carries
+  no clipboard channel and Tools was not running, so paste into
+  the VM types the text, and pc/clip-agent.ps1 + /api/clipboard
+  bridge guest copy back once the agent is installed in the guest; VM sound no longer drops ~50s in
+  (audio bridge never updated its keepalive timestamp) and
+  auto-retries silently while the window is open; focus return
+  no longer full-repaints/flashes the desktop (incremental update,
+  debounced, rescale only on real size change); volume slider
+  track fills to the actual end at max.
+
 - v1.3.2 (Jan 1, 2027): Sound tile gets its full rail row (icon/label no longer clipped); volume slider is a popover left of the rail shown only while sound is on, instead of a blank oval squeezed under the tile.
 - v1.3.1 (Dec 31, 2026): short-landscape rail goes two columns
   so tiles keep labels and the Sound slider is usable.

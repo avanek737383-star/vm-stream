@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.3.3")
+        self.assertEqual(server.VERSION, "1.3.4")
 
 
 class ProgressTest(unittest.TestCase):
@@ -289,7 +289,7 @@ class ConnectInteractionTest(unittest.TestCase):
         self.assertIn("Could not verify Android is stopped within 20s",js)
         self.assertIn("Connection dropped — reconnecting",js)
         html=open("public/index.html",encoding="utf-8").read()
-        self.assertIn("app.js?v=1.3.3",html)
+        self.assertIn("app.js?v=1.3.4",html)
 
 
 class SnapshotTest(unittest.TestCase):
@@ -463,3 +463,20 @@ class Jan1ReconnectTest(unittest.TestCase):
         for keep in ("reconnecting", "pctFloor", "Resumed saved session",
                      "autoConnectTries < 5"):
             self.assertIn(keep, src)
+
+
+class Jan1ClipboardAudioTest(unittest.TestCase):
+    def test_audio_bridge_updates_last_rx(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..",
+                                "server.py")).read()
+        audio = src.split("def bridge_audio")[1]
+        self.assertIn("last_rx[0] = time.time()", audio)
+
+    def test_clipboard_and_calm_focus_markers(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..",
+                                "public", "app.js")).read()
+        for keep in ("clipboardPasteFrom", "btn-clipboard",
+                     "requestFramebufferUpdate(true)",
+                     "audioRetries < 6", "--fill"):
+            self.assertIn(keep, src)
+        self.assertNotIn("requestFramebufferUpdate(false)", src)

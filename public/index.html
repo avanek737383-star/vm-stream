@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>VM Stream</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🖥️</text></svg>">
-<link rel="stylesheet" href="style.css?v=1.3.2">
+<link rel="stylesheet" href="style.css?v=1.3.4">
 </head>
 <body>
 <main id="stage">
@@ -90,6 +90,9 @@
     <input id="audio-volume" type="range" min="0" max="100" value="80"
       aria-label="VM sound volume" title="VM sound volume">
   </div>
+  <button id="btn-clipboard" class="rail-btn" title="Shared clipboard on/off"
+    aria-label="Shared clipboard" aria-pressed="true">
+    <span class="sym">📋</span><span class="lbl">Clip</span></button>
   <button id="btn-rail-snapshot" class="rail-btn" title="Take Snapshot" aria-label="Take Snapshot">
     <span class="sym">📸</span><span class="lbl">Snap</span></button>
   <button id="btn-rail-restore" class="rail-btn" title="Restore snapshot" aria-label="Restore snapshot">
@@ -104,6 +107,6 @@
   spellcheck="false" aria-hidden="true" tabindex="-1"></textarea>
 <div id="toast" class="toast hidden" role="status"></div>
 
-<script type="module" src="app.js?v=1.3.3"></script>
+<script type="module" src="app.js?v=1.3.4"></script>
 </body>
 </html>

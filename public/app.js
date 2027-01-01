@@ -36,6 +36,10 @@ let pctFloor = 0; // progress never runs backward within an attempt
 let connectedSince = 0;
 let snapBusy = false;    // snapshot create/restore/delete in flight
 let dialogResolve = null;
+let clipSync = localStorage.getItem("vmClipboardSync") !== "0";
+let clipPendingGuest = ""; // guest text waiting for focus to write locally
+let clipLastSent = "";     // avoid echo loops guest<->local
+let audioRetries = 0;
 
 function toast(msg, ms = 2600) {
   const el = $("toast");
@@ -427,6 +431,12 @@ async function connect() {
     render();
     pollStatus();
   });
+  rfb.addEventListener("clipboard", (e) => {
+    const text = (e.detail && e.detail.text) || "";
+    if (!clipSync || !text || text === clipLastSent) return;
+    clipPendingGuest = text;
+    clipWriteLocal(text);
+  });
   rfb.addEventListener("securityfailure", (e) => {
     toast("⚠ VNC security failure: " + (e.detail.reason || e.detail.status), 5000);
   });
@@ -546,12 +556,21 @@ $("btn-fullscreen").addEventListener("click", async () => {
 // nudge the scaler explicitly. Re-setting scaleViewport re-runs
 // noVNC's _updateScale against the current stage size.
 let rescaleQueued = false;
+let lastStageBox = "";
 function rescaleSoon() {
   if (rescaleQueued) return;
   rescaleQueued = true;
   requestAnimationFrame(() => {
     rescaleQueued = false;
-    if (rfb) rfb.scaleViewport = true;
+    if (!rfb) return;
+    // Only rescale on a real size change (Jan 1 2027 flash): focus
+    // switches fire resize/visualViewport events with the same box,
+    // and re-setting scaleViewport repainted the whole canvas.
+    const el = $("screen-wrap");
+    const box = el.clientWidth + "x" + el.clientHeight;
+    if (box === lastStageBox) return;
+    lastStageBox = box;
+    rfb.scaleViewport = true;
   });
 }
 window.addEventListener("resize", rescaleSoon);
@@ -760,6 +779,113 @@ async function confirmDelete(name) {
   if (ok) toast("Snapshot “" + name + "” deleted");
 }
 
+
+// --- Shared clipboard (Andrew Jan 1, 2027) ---------------------------
+// Guest copy -> local clipboard, local copy -> guest, over VNC's
+// clipboard channel (VMware Tools in the guest). Browsers gate
+// clipboard reads behind permission/focus, so: guest text writes
+// immediately when focused, else on return; local text syncs on
+// focus return and on paste (Ctrl/Cmd+V into the VM). Clip tile
+// toggles sync; nothing is stored server-side.
+function clipRender() {
+  const b = $("btn-clipboard");
+  if (b) b.setAttribute("aria-pressed", clipSync ? "true" : "false");
+}
+async function clipWriteLocal(text) {
+  if (!text || !navigator.clipboard || !navigator.clipboard.writeText) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (clipPendingGuest === text) clipPendingGuest = "";
+    clipLastSent = text;
+  } catch (e) { /* needs focus; clipOnReturn retries */ }
+}
+let clipSeq = 0, clipGuestAlive = false;
+async function clipPostBrowser(text) {
+  try {
+    const r = await fetch("/api/clipboard", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, source: "browser" }) });
+    const d = await r.json();
+    clipSeq = d.seq; clipGuestAlive = !!d.guest_alive;
+  } catch (e) { /* bridge hiccup; paste typing still works */ }
+}
+setInterval(async () => {
+  if (!clipSync || !live) return;
+  try {
+    const d = await (await fetch("/api/clipboard", { cache: "no-store" })).json();
+    clipGuestAlive = !!d.guest_alive;
+    if (d.seq > clipSeq) {
+      clipSeq = d.seq;
+      if (d.source === "guest" && d.text && d.text !== clipLastSent) {
+        clipPendingGuest = d.text;
+        clipWriteLocal(d.text);
+      }
+    }
+  } catch (e) { /* retry next tick */ }
+}, 2000);
+function clipTypeIntoGuest(text) {
+  // VMware VNC has no clipboard channel: typing is the honest
+  // fallback when the guest agent is not answering.
+  for (const ch of text.slice(0, 4000)) {
+    if (ch === "\n") rfb.sendKey(KEY.Return, "Enter");
+    else if (ch === "\t") rfb.sendKey(KEY.Tab, "Tab");
+    else rfb.sendKey(ch.codePointAt(0), "");
+  }
+}
+async function clipReadLocal() {
+  if (!clipSync || !rfb || sessionState !== "connected") return;
+  if (!navigator.clipboard || !navigator.clipboard.readText) return;
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text && text !== clipLastSent) {
+      clipLastSent = text;
+      rfb.clipboardPasteFrom(text);
+      clipPostBrowser(text);
+    }
+  } catch (e) { /* permission not granted yet; paste path still works */ }
+}
+function clipOnReturn() {
+  if (!clipSync) return;
+  if (clipPendingGuest) clipWriteLocal(clipPendingGuest);
+  else clipReadLocal();
+}
+document.addEventListener("paste", (e) => {
+  if (!clipSync || !live || !rfb) return;
+  const text = e.clipboardData && e.clipboardData.getData("text");
+  if (!text) return;
+  e.preventDefault();
+  clipLastSent = text;
+  rfb.clipboardPasteFrom(text);
+  clipPostBrowser(text).then(() => {
+    if (!rfb) return;
+    if (clipGuestAlive) {
+      // Guest agent sets the guest clipboard; give it a beat, paste.
+      setTimeout(() => {
+        if (!rfb) return;
+        rfb.sendKey(0xffe3, "ControlLeft", true);
+        rfb.sendKey(0x76, "KeyV", true);
+        rfb.sendKey(0x76, "KeyV", false);
+        rfb.sendKey(0xffe3, "ControlLeft", false);
+      }, 600);
+    } else {
+      clipTypeIntoGuest(text);
+    }
+  });
+  toast("📋 Pasted into Windows VM");
+});
+$("btn-clipboard").addEventListener("click", async () => {
+  clipSync = !clipSync;
+  localStorage.setItem("vmClipboardSync", clipSync ? "1" : "0");
+  clipRender();
+  if (clipSync) {
+    toast("📋 Clipboard shared — copy here, paste in the VM (and back)", 4200);
+    // This tap is the user gesture browsers want for clipboard read.
+    await clipReadLocal();
+    if (clipPendingGuest) clipWriteLocal(clipPendingGuest);
+  } else toast("📋 Clipboard sharing off");
+});
+clipRender();
+
 // --- VM sound (Andrew Dec 30, 2026) -----------------------------------
 // VNC carries no audio. Guest sound renders into FREEHPGAMER's
 // Headphones endpoint (jack leads nowhere); a PC agent loopback-
@@ -775,6 +901,7 @@ audioVolumeEl.value = localStorage.getItem("vmAudioVolume") || "80";
 
 function audioApplyVolume() {
   const v = Number(audioVolumeEl.value) / 100;
+  audioVolumeEl.style.setProperty("--fill", (v * 100) + "%");
   localStorage.setItem("vmAudioVolume", audioVolumeEl.value);
   if (audioGain) audioGain.gain.value = v * v; // perceptual curve
   $("audio-sym").textContent = !audioOn ? "🔇" : v === 0 ? "🔈" : v < 0.5 ? "🔉" : "🔊";
@@ -784,6 +911,7 @@ function audioRender() {
   audioApplyVolume();
 }
 function audioStop(remember = false) {
+  if (!remember) audioRetries = 0;
   audioWant = remember;
   audioOn = false;
   if (audioWs) { try { audioWs.close(); } catch (e) {} audioWs = null; }
@@ -815,7 +943,7 @@ async function audioStart() {
         const meta = JSON.parse(ev.data);
         audioRate = meta.sampleRate || 48000;
         audioChannels = meta.channels || 2;
-        audioOn = true; audioRender();
+        audioOn = true; audioRetries = 0; audioRender();
         toast("🔊 VM sound on (" + (meta.device || "headphones") + ")");
       } catch (e) { /* header only */ }
       return;
@@ -855,9 +983,17 @@ async function audioStart() {
     if (audioWs === ws) {
       const wasOn = audioOn;
       audioWs = null; audioOn = false; audioRender();
-      if (wasOn && audioWant) {
-        toast("⚠ VM sound dropped — tap Sound to retry", 6000);
-        audioWant = false;
+      if (wasOn && audioWant && live) {
+        // Window still open: heal silently (Jan 1 2027: sound
+        // dropped while Andrew typed elsewhere, window open).
+        if (audioRetries < 6) {
+          audioRetries++;
+          setTimeout(() => { if (audioWant && live && !audioWs) audioStart(); },
+                     Math.min(8000, 700 * audioRetries));
+        } else {
+          toast("⚠ VM sound dropped — tap Sound to retry", 6000);
+          audioWant = false; audioRetries = 0;
+        }
       }
     }
   };
@@ -891,10 +1027,22 @@ setInterval(() => {
     rfb.requestFramebufferUpdate(true);
   }
 }, 2000);
+let lastReturnRefresh = 0;
 function refreshOnReturn() {
-  if (rfb && sessionState === "connected" && !document.hidden) {
-    rfb.requestFramebufferUpdate(false);
+  if (document.hidden) return;
+  // Incremental only, debounced (Jan 1 2027 flash): a full
+  // non-incremental update repainted the entire desktop white-ish
+  // on every focus return; the server streams changes anyway.
+  if (rfb && sessionState === "connected" &&
+      Date.now() - lastReturnRefresh > 1500) {
+    lastReturnRefresh = Date.now();
+    rfb.requestFramebufferUpdate(true);
   }
+  if (audioWant && audioCtx && audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {});
+  }
+  if (audioWant && live && !audioWs) audioStart();
+  clipOnReturn();
 }
 window.addEventListener("focus", () => { refreshOnReturn(); pollStatus(); });
 document.addEventListener("visibilitychange", refreshOnReturn);
