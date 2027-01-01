@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.3.4")
+        self.assertEqual(server.VERSION, "1.3.5")
 
 
 class ProgressTest(unittest.TestCase):
@@ -480,3 +480,28 @@ class Jan1ClipboardAudioTest(unittest.TestCase):
                      "audioRetries < 6", "--fill"):
             self.assertIn(keep, src)
         self.assertNotIn("requestFramebufferUpdate(false)", src)
+
+
+class V135Test(unittest.TestCase):
+    """Jan 1 2027: gradual progress, shift typing, single paste."""
+
+    def _read(self, *parts):
+        path = os.path.join(os.path.dirname(__file__), "..", *parts)
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_gradual_progress_and_shift_typing(self):
+        js = self._read("public", "app.js")
+        # Phase-local creep: no total-elapsed 50% saturation.
+        self.assertIn("progPhaseBase", js)
+        self.assertIn('stage: "powering on"', js)
+        self.assertNotIn("creep(12, 50", js)
+        # Shifted chars send Shift+base ($ must not arrive as 4).
+        self.assertIn('"$": "4"', js)
+        self.assertIn('"ShiftLeft"', js)
+        # One paste, one delivery; no double clipboardPasteFrom.
+        self.assertIn("clipLastPasteText", js)
+        self.assertNotIn("rfb.clipboardPasteFrom(text)", js)
+        # Guest install is a fetched file, never typed PowerShell.
+        srv = self._read("server.py")
+        self.assertIn("/install-clip.ps1", srv)

@@ -66,23 +66,41 @@ function selectVm(vm, push = true) {
 }
 
 // Milestone stages for the load bar. Returns {pct, stage}.
-function loadProgressRaw(secs) {
+// Andrew Jan 1, 2027: the bar jumped to 50% and stayed there. The old
+// creep was a function of TOTAL elapsed seconds with a 50% cap in the
+// powering-on stage, so it saturated in ~30s and sat flat, then jumped
+// when the stage changed. Now each stage creeps from wherever the bar
+// actually is when the stage begins, toward that stage's cap, over the
+// time spent IN the stage -- gradual, monotonic, never flat-then-jump,
+// and never claiming the next milestone early.
+let progPhase = "", progPhaseSince = 0, progPhaseBase = 0;
+function loadPhase() {
   const s = vmStatus();
-  const creep = (base, cap, tau) =>
-    Math.round(base + (cap - base) * (1 - Math.exp(-secs / tau)));
-  if (sessionState === "connected") return { pct: 100, stage: "first picture" };
-  if (live || connectBusy) return { pct: creep(86, 97, 6), stage: "connecting to display" };
+  if (sessionState === "connected")
+    return { key: "connected", cap: 100, tau: 1, stage: "first picture" };
+  if (live || connectBusy)
+    return { key: "connecting", cap: 96, tau: 9, stage: "connecting to display" };
   if (s && s.running && s.vncListening)
-    return { pct: creep(78, 86, 5), stage: "display up" };
-  if (s && s.running) return { pct: creep(52, 76, 10), stage: "VM running, display starting" };
-  return { pct: creep(12, 50, 12), stage: "powering on" };
+    return { key: "display", cap: 84, tau: 11, stage: "display up, connecting" };
+  if (s && s.running)
+    return { key: "running", cap: 68, tau: 15, stage: "VM running, display starting" };
+  return { key: "powering", cap: 45, tau: 20, stage: "powering on" };
 }
 
 function loadProgress(secs) {
-  const r = loadProgressRaw(secs);
-  if (sessionState === "connected") { pctFloor = 100; return r; }
-  pctFloor = Math.max(pctFloor, r.pct);
-  return { pct: pctFloor, stage: r.stage };
+  const ph = loadPhase();
+  if (ph.key === "connected") { pctFloor = 100; progPhase = ph.key; return { pct: 100, stage: ph.stage }; }
+  const now = Date.now();
+  if (ph.key !== progPhase) {
+    progPhase = ph.key;
+    progPhaseSince = now;
+    progPhaseBase = pctFloor;
+  }
+  const inPhase = Math.max(0, (now - progPhaseSince) / 1000);
+  const pct = Math.round(
+    progPhaseBase + (ph.cap - progPhaseBase) * (1 - Math.exp(-inPhase / ph.tau)));
+  pctFloor = Math.max(pctFloor, Math.min(ph.cap, pct));
+  return { pct: pctFloor, stage: ph.stage };
 }
 function vmStatus() {
   return status && status.vms ? status.vms[currentVm] : null;
@@ -221,10 +239,15 @@ async function control(action) {
       !confirm("Shut down " + VMS[currentVm].name + " cleanly?")) return;
   busyAction = label + " " + VMS[currentVm].label;
   busySince = Date.now();
+  pctFloor = 0; progPhase = "";
   lastError = "";
   render();
   toast(busyAction + "… watch the progress bar", 4000);
-  busyTimer = setInterval(() => { render(); pollStatus(); }, 1000);
+  let busyTicks = 0;
+  busyTimer = setInterval(() => {
+    render();
+    if (++busyTicks % 2 === 0) pollStatus();
+  }, 500);
   try {
     const res = await fetch("/api/control", {
       method: "POST",
@@ -291,7 +314,7 @@ function unlockOrientation() {
 async function connect() {
   if (rfb || connectBusy) return;
   if (live && sessionState === "connected") return;
-  connectBusy = true; lastError = ""; if (sessionState !== "reconnecting") { busySince = Date.now(); pctFloor = 0; } render();
+  connectBusy = true; lastError = ""; if (sessionState !== "reconnecting") { busySince = Date.now(); pctFloor = 0; progPhase = ""; } render();
   toast("Connecting to Windows VM…", 4000);
   // Switching tenants stops the other one now (Andrew Dec 30):
   // claim stops Android before Windows takes the PC.
@@ -826,10 +849,25 @@ setInterval(async () => {
 function clipTypeIntoGuest(text) {
   // VMware VNC has no clipboard channel: typing is the honest
   // fallback when the guest agent is not answering.
+  // Andrew Jan 1, 2027: typed PowerShell arrived mangled ($ -> 4,
+  // : -> ;, " -> ') because sendKey with a shifted keysym alone does
+  // not press Shift in the guest. Send Shift+base-key explicitly for
+  // every shifted character (US layout, verified in the guest).
+  const SHIFTED = {
+    "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6",
+    "&": "7", "*": "8", "(": "9", ")": "0", "_": "-", "+": "=",
+    "{": "[", "}": "]", "|": "\\", ":": ";", '"': "'", "<": ",",
+    ">": ".", "?": "/", "~": "`",
+  };
   for (const ch of text.slice(0, 4000)) {
-    if (ch === "\n") rfb.sendKey(KEY.Return, "Enter");
-    else if (ch === "\t") rfb.sendKey(KEY.Tab, "Tab");
-    else rfb.sendKey(ch.codePointAt(0), "");
+    if (ch === "\n") { rfb.sendKey(KEY.Return, "Enter"); continue; }
+    if (ch === "\t") { rfb.sendKey(KEY.Tab, "Tab"); continue; }
+    let base = ch, shift = false;
+    if (SHIFTED[ch]) { base = SHIFTED[ch]; shift = true; }
+    else if (ch >= "A" && ch <= "Z") { base = ch.toLowerCase(); shift = true; }
+    if (shift) rfb.sendKey(0xffe1, "ShiftLeft", true);
+    rfb.sendKey(base.codePointAt(0), "");
+    if (shift) rfb.sendKey(0xffe1, "ShiftLeft", false);
   }
 }
 async function clipReadLocal() {
@@ -839,7 +877,9 @@ async function clipReadLocal() {
     const text = await navigator.clipboard.readText();
     if (text && text !== clipLastSent) {
       clipLastSent = text;
-      rfb.clipboardPasteFrom(text);
+      // Bridge only: the guest agent sets the guest clipboard.
+      // clipboardPasteFrom ALSO landed via VMware, doubling pastes
+      // (Andrew Jan 1: guestcopy42guestcopy42 in Notepad).
       clipPostBrowser(text);
     }
   } catch (e) { /* permission not granted yet; paste path still works */ }
@@ -849,13 +889,18 @@ function clipOnReturn() {
   if (clipPendingGuest) clipWriteLocal(clipPendingGuest);
   else clipReadLocal();
 }
+let clipLastPasteAt = 0, clipLastPasteText = "";
 document.addEventListener("paste", (e) => {
   if (!clipSync || !live || !rfb) return;
   const text = e.clipboardData && e.clipboardData.getData("text");
   if (!text) return;
   e.preventDefault();
+  // One paste, one delivery: focus-return sync + paste event used
+  // to both deliver the same text (doubled Notepad test windows).
+  const now = Date.now();
+  if (text === clipLastPasteText && now - clipLastPasteAt < 2500) return;
+  clipLastPasteAt = now; clipLastPasteText = text;
   clipLastSent = text;
-  rfb.clipboardPasteFrom(text);
   clipPostBrowser(text).then(() => {
     if (!rfb) return;
     if (clipGuestAlive) {
@@ -866,7 +911,7 @@ document.addEventListener("paste", (e) => {
         rfb.sendKey(0x76, "KeyV", true);
         rfb.sendKey(0x76, "KeyV", false);
         rfb.sendKey(0xffe3, "ControlLeft", false);
-      }, 600);
+      }, 1800);
     } else {
       clipTypeIntoGuest(text);
     }

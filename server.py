@@ -742,9 +742,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             q = urllib.parse.parse_qs(parsed.query)
             self.send_json({"ok": True, **clip_get(q.get("source", [""])[0])})
             return
-        if path == "/clip-agent.ps1":
+        if path in ("/clip-agent.ps1", "/install-clip.ps1"):
             body = open(os.path.join(os.path.dirname(__file__),
-                                     "pc", "clip-agent.ps1"), "rb").read()
+                                     "pc", path[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
             self.send_header("Content-Length", str(len(body)))
@@ -978,8 +978,48 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             print("websockify %s failed: %s" % (vm, exc), flush=True)
 
 
+class GuestClipHandler(Handler):
+    """Plain-HTTP door for the guest clipboard agent only.
+
+    The guest is NAT'd behind FREEHPGAMER and not on the tailnet:
+    it can reach the NUC's tailnet IP (host routes it) but cannot
+    resolve MagicDNS, and :8494 there is Tailscale Serve HTTPS
+    (plain HTTP gets a 400). So the agent talks HTTP to :8492 on
+    the tailnet IP, clipboard/install paths only, and only from
+    FREEHPGAMER's tailnet address (the guest's NAT source) or
+    localhost. Nothing else is served here.
+    """
+
+    def _allowed(self):
+        return self.client_address[0] in (PC_HOST, "127.0.0.1")
+
+    def do_GET(self):
+        if not self._allowed() or self.path.split("?")[0] not in (
+                "/api/clipboard", "/clip-agent.ps1", "/install-clip.ps1"):
+            self.send_json({"ok": False, "error": "not found"}, status=404)
+            return
+        super().do_GET()
+
+    def do_POST(self):
+        if not self._allowed() or self.path.split("?")[0] != "/api/clipboard":
+            self.send_json({"ok": False, "error": "not found"}, status=404)
+            return
+        super().do_POST()
+
+
 def main():
     threading.Thread(target=idle_watchdog, daemon=True).start()
+    guest_bind = os.environ.get("VM_STREAM_GUEST_BIND", "100.87.81.52")
+    guest_port = int(os.environ.get("VM_STREAM_GUEST_PORT", "8492"))
+    try:
+        guest = http.server.ThreadingHTTPServer(
+            (guest_bind, guest_port), GuestClipHandler)
+        guest.daemon_threads = True
+        threading.Thread(target=guest.serve_forever, daemon=True).start()
+        print("Guest clipboard door on %s:%d" % (guest_bind, guest_port),
+              flush=True)
+    except OSError as exc:
+        print("guest clipboard door unavailable: %s" % exc, flush=True)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     print("VM Stream v%s on 127.0.0.1:%d (PC %s)" % (VERSION, PORT, PC_HOST),

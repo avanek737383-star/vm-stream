@@ -2,7 +2,7 @@
 # VMware's VNC server carries no clipboard, so this tiny loop syncs
 # the guest clipboard with the NUC bridge both ways. Text only,
 # in-memory on the NUC, tailnet only. Installed in Startup.
-$Base = "http://100.87.81.52:8494"
+$Base = "http://100.87.81.52:8492"
 $last = ""
 $seq = 0
 while ($true) {
@@ -24,5 +24,5 @@ while ($true) {
       $seq = $r.seq
     }
   } catch { }
-  Start-Sleep -Milliseconds 1200
+  Start-Sleep -Milliseconds 700
 }

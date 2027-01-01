@@ -9,6 +9,15 @@ removed in v1.0.2.)
 
 ## History
 
+- v1.3.5 (Jan 1, 2027): startup progress creeps gradually inside
+  each stage (powering on -> VM running -> display up -> connecting)
+  from wherever the bar is, monotonic, instead of jumping to 50%
+  and sitting there; type-paste sends Shift+base-key for shifted
+  characters ($ arrived as 4, : as ; in typed PowerShell); one
+  paste delivers once (no doubled text); guest clipboard agent
+  installs from pc/install-clip.ps1 fetched as a file into the
+  guest Startup folder, never typed through the VNC keyboard.
+
 - v1.3.4 (Jan 1, 2027): shared clipboard (Clip rail tile toggles): VMware VNC carries
   no clipboard channel and Tools was not running, so paste into
   the VM types the text, and pc/clip-agent.ps1 + /api/clipboard
