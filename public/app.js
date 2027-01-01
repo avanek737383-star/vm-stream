@@ -32,6 +32,8 @@ let reconnectUntil = 0;
 let connectBusy = false; // claim phase must show progress, never a dead button
 let claimDone = false; // Android already verified stopped this session
 let autoConnectTries = 0;
+let pctFloor = 0; // progress never runs backward within an attempt
+let connectedSince = 0;
 let snapBusy = false;    // snapshot create/restore/delete in flight
 let dialogResolve = null;
 
@@ -60,7 +62,7 @@ function selectVm(vm, push = true) {
 }
 
 // Milestone stages for the load bar. Returns {pct, stage}.
-function loadProgress(secs) {
+function loadProgressRaw(secs) {
   const s = vmStatus();
   const creep = (base, cap, tau) =>
     Math.round(base + (cap - base) * (1 - Math.exp(-secs / tau)));
@@ -72,6 +74,12 @@ function loadProgress(secs) {
   return { pct: creep(12, 50, 12), stage: "powering on" };
 }
 
+function loadProgress(secs) {
+  const r = loadProgressRaw(secs);
+  if (sessionState === "connected") { pctFloor = 100; return r; }
+  pctFloor = Math.max(pctFloor, r.pct);
+  return { pct: pctFloor, stage: r.stage };
+}
 function vmStatus() {
   return status && status.vms ? status.vms[currentVm] : null;
 }
@@ -159,6 +167,9 @@ function render() {
   chip.textContent = busyAction ? "● " + busyAction + "…"
     : sessionState === "connected"
       ? "● Connected · " + VMS[currentVm].label
+      : sessionState === "reconnecting"
+      ? "● Reconnecting… " +
+        loadProgress(Math.max(0, Math.round((Date.now() - busySince) / 1000))).pct + "%"
       : "● Connecting… " +
         loadProgress(Math.max(0, Math.round((Date.now() - busySince) / 1000))).pct + "%";
 }
@@ -190,7 +201,7 @@ async function pollStatus() {
   if (wantAutoConnect && !live && s && s.vncListening) {
     connect();
   }
-  if (wantReconnect && !live && s && s.vncListening) {
+  if (wantReconnect && !rfb && s && s.vncListening) {
     wantReconnect = false; connect();
   } else if (wantReconnect && Date.now() > reconnectUntil) {
     wantReconnect = false;
@@ -221,7 +232,12 @@ async function control(action) {
       const tail = (data.output || "").trim().split("\n").pop() || "";
       throw new Error(data.error || tail || "control failed");
     }
-    toast(VMS[currentVm].label + ": " + action + " done");
+    if (action === "start") {
+      const took = Math.round((Date.now() - busySince) / 1000);
+      toast(took <= 25
+        ? "Resumed saved session — no boot screen, it picked up where it left off"
+        : VMS[currentVm].label + " booted in " + took + "s", 6000);
+    } else toast(VMS[currentVm].label + ": " + action + " done");
     if (action !== "start") disconnect(false);
   } catch (e) {
     lastError = e.message;
@@ -269,8 +285,9 @@ function unlockOrientation() {
 }
 
 async function connect() {
-  if (rfb || live || connectBusy) return;
-  connectBusy = true; lastError = ""; busySince = Date.now(); render();
+  if (rfb || connectBusy) return;
+  if (live && sessionState === "connected") return;
+  connectBusy = true; lastError = ""; if (sessionState !== "reconnecting") { busySince = Date.now(); pctFloor = 0; } render();
   toast("Connecting to Windows VM…", 4000);
   // Switching tenants stops the other one now (Andrew Dec 30):
   // claim stops Android before Windows takes the PC.
@@ -345,7 +362,9 @@ async function connect() {
   rfb.addEventListener("connect", () => {
     clearInterval(connectTimer);
     lastError = "";
-    sessionState = "connected"; autoConnectTries = 0;
+    sessionState = "connected"; connectedSince = Date.now();
+    setTimeout(() => { if (sessionState === "connected" &&
+      Date.now() - connectedSince >= 30000) autoConnectTries = 0; }, 31000);
     // RFB "connect" precedes the first frame; a black rectangle with
     // no words reads as broken. Hold the overlay until pixels land
     // (or 8s, for a genuinely black guest screen).
@@ -380,21 +399,30 @@ async function connect() {
     clearInterval(connectTimer);
     const clean = e.detail && e.detail.clean;
     rfb = null;
-    live = false;
-    sessionState = "off";
-    unlockOrientation();
-    overlay(null);
-    if (!clean || autoConnectTries < 2) {
+    if ((!clean || autoConnectTries < 2) && autoConnectTries < 5) {
       autoConnectTries++;
-      // VM reboot (install restarts) drops VNC; reconnect by itself
-      // when display returns instead of dumping to panel.
+      // Calm reconnect (Jan 1 2027 flashing loop): keep the stage and
+      // last picture up, one overlay + one chip, no panel flip, no
+      // toast spam, progress floor held. Cap tries so a dead display
+      // ends in a truthful stopped state, not an infinite cycle.
+      live = true;
+      sessionState = "reconnecting";
       wantReconnect = true; reconnectUntil = Date.now() + 120000;
-      lastError = "Display connection dropped before it became interactive — reconnecting automatically…";
-      toast(lastError, 6000);
+      overlay("Connection dropped — reconnecting…");
+      if (autoConnectTries === 1) toast("Connection dropped — reconnecting…", 4000);
       const iv = setInterval(() => {
-        if (!wantReconnect || live) { clearInterval(iv); return; }
+        if (!wantReconnect || rfb) { clearInterval(iv); return; }
         pollStatus();
       }, 3000);
+    } else {
+      live = false;
+      sessionState = "off";
+      unlockOrientation();
+      overlay(null);
+      if (!clean) {
+        lastError = "Display connection kept dropping — stopped reconnecting. Tap Connect to retry.";
+        toast("⚠ " + lastError, 9000);
+      }
     }
     render();
     pollStatus();
@@ -1154,12 +1182,12 @@ $("screen-wrap").addEventListener("touchend", () => { touchPinch = null; });
 // the server a viewer is truly here so idle-unload only counts
 // true disconnect / no viewer.
 setInterval(() => {
-  if (!live || sessionState !== "connected") return;
+  if (!live) return;
   fetch("/api/heartbeat", { method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ vm: currentVm }) }).catch(() => {});
-  if (rfb && !document.hidden) rfb.sendKey(0xffcc, "F15");
-}, 40000);
+  if (rfb && sessionState === "connected" && !document.hidden) rfb.sendKey(0xffcc, "F15");
+}, 15000);
 
 // --- Edge-to-edge fullscreen (Andrew Dec 31, 2026) ---
 // iPhone Safari has no element fullscreen, so Aero's nav bar kept

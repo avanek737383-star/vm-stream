@@ -301,6 +301,13 @@ def _apply_vnc_truth(data):
             entry["running"] = True
             entry["vncListening"] = True
             data["error"] = None
+        else:
+            # Display socket is truth both ways (Jan 1 2027: Windows was
+            # suspended by an Android claim while Andrew watched, but
+            # stale vncListening=true kept the page reconnecting into a
+            # dead display forever, flashing 89-91%). Never keep a
+            # listening claim the socket no longer backs.
+            entry["vncListening"] = False
     return data
 
 

@@ -165,7 +165,7 @@ class RailAndRotationTest(unittest.TestCase):
         self.assertIn("this._screen.clientWidth", rfb)
 
     def test_version_105(self):
-        self.assertEqual(server.VERSION, "1.3.2")
+        self.assertEqual(server.VERSION, "1.3.3")
 
 
 class ProgressTest(unittest.TestCase):
@@ -287,9 +287,9 @@ class ConnectInteractionTest(unittest.TestCase):
         js=open("public/app.js",encoding="utf-8").read()
         self.assertIn("connectBusy",js)
         self.assertIn("Could not verify Android is stopped within 20s",js)
-        self.assertIn("reconnecting automatically",js)
+        self.assertIn("Connection dropped — reconnecting",js)
         html=open("public/index.html",encoding="utf-8").read()
-        self.assertIn("app.js?v=1.3.2",html)
+        self.assertIn("app.js?v=1.3.3",html)
 
 
 class SnapshotTest(unittest.TestCase):
@@ -446,3 +446,20 @@ class InputModeTest(unittest.TestCase):
         with server._idle_lock:
             server._idle["windows"]["heartbeat"] = 0
             server._idle["windows"]["last_activity"] = _t.time()
+
+
+class Jan1ReconnectTest(unittest.TestCase):
+    def test_stale_vnc_truth_clears(self):
+        import unittest.mock as mock
+        data = {"vms": {"windows": {"running": True, "vncListening": True}},
+                "error": None}
+        with mock.patch.object(server, "vnc_reachable", return_value=False):
+            out = server._apply_vnc_truth(data)
+        self.assertFalse(out["vms"]["windows"]["vncListening"])
+
+    def test_calm_reconnect_markers(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..",
+                                "public", "app.js")).read()
+        for keep in ("reconnecting", "pctFloor", "Resumed saved session",
+                     "autoConnectTries < 5"):
+            self.assertIn(keep, src)

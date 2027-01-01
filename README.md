@@ -197,3 +197,5 @@ Then run `pc/setup-windows-vnc.ps1` once (resume → clean shutdown →
 enable VNC 5901 → start headless). After that, Start/Suspend/Shut down
 from the webpage just work; the password never appears in a command
 line, this repo, or the browser.
+
+- v1.3.3 (Jan 1, 2027): stale display truth clears, calm capped reconnect (no flashing/percentage backward), heartbeat while reconnecting, resumed-session label.
